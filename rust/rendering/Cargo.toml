@@ -4,7 +4,8 @@ version.workspace = true
 edition.workspace = true
 
 [dependencies]
+data = { workspace = true }
 sim = { workspace = true }
 bevy = { workspace = true }
-bevy_ecs_tilemap = { workspace = true }
-hexx = { workspace = true }
+rand = { workspace = true }
+rand_pcg = { workspace = true }

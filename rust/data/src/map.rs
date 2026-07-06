@@ -1,5 +1,6 @@
 use serde::{Deserialize, Serialize};
 
+use crate::river::RiverData;
 use crate::tile::{TileData, TileDirection};
 
 /// A hex map in odd-r offset coordinates (pointy-top, odd rows shifted +½),
@@ -9,6 +10,7 @@ pub struct MapData {
     pub width: u32,
     pub height: u32,
     pub tiles: Vec<TileData>,
+    pub rivers: RiverData,
 }
 
 impl MapData {
@@ -17,6 +19,7 @@ impl MapData {
             width,
             height,
             tiles: vec![TileData::default(); (width * height) as usize],
+            rivers: RiverData::default(),
         }
     }
 

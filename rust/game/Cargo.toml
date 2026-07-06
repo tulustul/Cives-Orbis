@@ -12,3 +12,4 @@ ai = { workspace = true }
 ui = { workspace = true }
 rendering = { workspace = true }
 bevy = { workspace = true }
+rand = { workspace = true }

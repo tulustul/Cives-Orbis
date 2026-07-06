@@ -6,7 +6,7 @@ use rand::{Rng, SeedableRng};
 use rand_pcg::Pcg64Mcg;
 
 use crate::complex_noise::ComplexNoise;
-use crate::rivers::build_river_path;
+use crate::rivers::{RiverTracer, build_river_path};
 use crate::tile_predicates::{are_wetlands_possible, is_forestable};
 
 const HEIGHTMAP_NOISE_SCALES: [(f64, f64); 3] = [(0.015, 0.2), (0.06, 0.4), (0.4, 1.0)];
@@ -558,6 +558,7 @@ impl<'a> Generator<'a> {
             }
         }
 
+        let mut tracer = RiverTracer::new();
         for (x, y) in river_sources {
             if !self.map.get(x, y).river_parts.is_empty() {
                 continue;
@@ -571,8 +572,9 @@ impl<'a> Generator<'a> {
             }
             let direction_index = (self.rng.random::<f64>() * 5.0).round() as usize;
             let direction = TileDirection::ALL[direction_index];
-            build_river_path(&mut self.map, &self.heights, (x, y), direction);
+            build_river_path(&mut self.map, &mut tracer, &self.heights, (x, y), direction);
         }
+        self.map.rivers = tracer.finish();
     }
 
     fn place_wetlands(&mut self) {

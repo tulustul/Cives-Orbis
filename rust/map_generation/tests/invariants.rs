@@ -58,6 +58,70 @@ fn rivers_are_symmetric_and_on_land() {
 }
 
 #[test]
+fn river_graph_is_consistent() {
+    for seed in [1u64, 7, 42, 1234, 9000] {
+        let map = generate_map(&GeneratorOptions {
+            width: 60,
+            height: 40,
+            seed,
+            ..Default::default()
+        });
+
+        let flag_count: usize = map.tiles.iter().map(|t| t.river_parts.len()).sum();
+        let edge_count: usize = map
+            .rivers
+            .rivers
+            .iter()
+            .map(|river| river.path.len() - 1)
+            .sum();
+        assert_eq!(edge_count, flag_count / 2, "seed {seed}: every placed river edge is recorded");
+
+        for (i, river) in map.rivers.rivers.iter().enumerate() {
+            assert!(river.path.len() >= 2, "seed {seed} river {i}");
+            assert_eq!(river.path.len(), river.flow.len(), "seed {seed} river {i}");
+
+            let unique: std::collections::HashSet<_> = river.path.iter().collect();
+            assert_eq!(unique.len(), river.path.len(), "seed {seed} river {i}: duplicate corner");
+
+            for pair in river.path.windows(2) {
+                let a: std::collections::HashSet<_> = pair[0].touching_tiles().into_iter().collect();
+                let shared = pair[1]
+                    .touching_tiles()
+                    .into_iter()
+                    .filter(|t| a.contains(t))
+                    .count();
+                assert_eq!(shared, 2, "seed {seed} river {i}: corners not edge-adjacent");
+            }
+
+            for flows in river.flow.windows(2) {
+                assert!(flows[0] <= flows[1], "seed {seed} river {i}: flow decreases");
+            }
+
+            if let Some(join) = river.joins {
+                assert!(join.river < i, "seed {seed} river {i}: join must target an earlier river");
+                let trunk = &map.rivers.rivers[join.river];
+                assert!(join.corner < trunk.path.len(), "seed {seed} river {i}: join corner in range");
+                assert_eq!(
+                    *river.path.last().unwrap(),
+                    trunk.path[join.corner],
+                    "seed {seed} river {i}: join corner mismatch"
+                );
+            }
+
+            if let Some(mouth) = river.mouth {
+                let touches_water = mouth.touching_tiles().into_iter().any(|(x, y)| {
+                    if x < 0 || y < 0 || x >= map.width as i32 || y >= map.height as i32 {
+                        return false;
+                    }
+                    map.get(x as u32, y as u32).sea_level != SeaLevel::None
+                });
+                assert!(touches_water, "seed {seed} river {i}: mouth not at water");
+            }
+        }
+    }
+}
+
+#[test]
 fn forests_only_on_forestable_tiles() {
     let map = generate();
     for (x, y) in map.coords() {
