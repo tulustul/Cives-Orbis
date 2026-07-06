@@ -49,17 +49,26 @@ const WAVE_SPEED: f32 = 0.5;
 const CREST_SHARPNESS: f32 = 6.0;
 const PHASE_JITTER: f32 = 0.35;
 
-// Water layers animate; everything else samples statically. Textures have no
-// mips, so sampling at level 0 inside a branch is safe and lossless.
-fn terrain_sample(layer: u32, uv: vec2<f32>) -> vec3<f32> {
+// Water layers animate; everything else samples statically. Called inside
+// non-uniform branches where implicit derivatives are illegal, so the UV
+// gradients are computed in uniform control flow and passed in; the drifting
+// water UVs share them (their offsets are constant across pixels).
+fn terrain_sample(layer: u32, uv: vec2<f32>, uv_ddx: vec2<f32>, uv_ddy: vec2<f32>) -> vec3<f32> {
     if layer > 1u {
-        return textureSampleLevel(terrain_textures, terrain_sampler, uv, i32(layer), 0.0).rgb;
+        return textureSampleGrad(terrain_textures, terrain_sampler, uv, i32(layer), uv_ddx, uv_ddy).rgb;
     }
     let time = globals.time;
     let uv_a = uv + time * SEA_DRIFT_A / TEXTURE_WORLD_SIZE;
     let uv_b = uv * SEA_SECOND_SCALE + time * SEA_DRIFT_B / TEXTURE_WORLD_SIZE;
-    let a = textureSampleLevel(terrain_textures, terrain_sampler, uv_a, i32(layer), 0.0).rgb;
-    let b = textureSampleLevel(terrain_textures, terrain_sampler, uv_b, i32(layer), 0.0).rgb;
+    let a = textureSampleGrad(terrain_textures, terrain_sampler, uv_a, i32(layer), uv_ddx, uv_ddy).rgb;
+    let b = textureSampleGrad(
+        terrain_textures,
+        terrain_sampler,
+        uv_b,
+        i32(layer),
+        uv_ddx * SEA_SECOND_SCALE,
+        uv_ddy * SEA_SECOND_SCALE,
+    ).rgb;
     return (a + b) * 0.5;
 }
 
@@ -211,6 +220,8 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
     let candidates = array<vec2<i32>, 3>(home, axial_a, axial_b);
     let tiles = array<vec2<u32>, 3>(tile_home, tile_a, tile_b);
     let uv = world / TEXTURE_WORLD_SIZE;
+    let uv_ddx = dpdx(uv);
+    let uv_ddy = dpdy(uv);
 
     var water_count = 0u;
     for (var i = 0; i < 3; i++) {
@@ -228,7 +239,7 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
         if mixed_coast {
             weight = pow(weight, WATER_EDGE_POW);
         }
-        var sample = terrain_sample(tiles[i].x, uv);
+        var sample = terrain_sample(tiles[i].x, uv, uv_ddx, uv_ddy);
         if (tiles[i].y & FLAG_HILLS) != 0u {
             sample *= HILLS_DARKEN;
         }
@@ -247,7 +258,7 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
         if nearest_land_id == ARCTIC_ID {
             beach_mix = 0.0;
         }
-        let beach = terrain_sample(BEACH_LAYER, uv);
+        let beach = terrain_sample(BEACH_LAYER, uv, uv_ddx, uv_ddy);
         color = mix(color, beach, beach_mix);
 
         // 1 at the shoreline, 0 at the seaward edge of the surf zone.

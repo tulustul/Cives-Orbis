@@ -70,11 +70,7 @@ impl Plugin for MapRenderingPlugin {
         );
         app.add_systems(
             Update,
-            (
-                terrain::spawn_terrain_when_loaded,
-                rivers::configure_water_sampler,
-                camera::pan_keyboard,
-            ),
+            (terrain::spawn_terrain_when_loaded, camera::pan_keyboard),
         );
         app.add_systems(
             Update,

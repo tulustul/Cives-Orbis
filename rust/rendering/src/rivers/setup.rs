@@ -1,7 +1,9 @@
 use std::hash::{DefaultHasher, Hash, Hasher};
 
 use bevy::asset::RenderAssetUsages;
-use bevy::image::{ImageAddressMode, ImageFilterMode, ImageSampler, ImageSamplerDescriptor};
+use bevy::image::{
+    ImageAddressMode, ImageFilterMode, ImageLoaderSettings, ImageSampler, ImageSamplerDescriptor,
+};
 use bevy::math::cubic_splines::CubicCardinalSpline;
 use bevy::mesh::{Indices, PrimitiveTopology};
 use bevy::prelude::*;
@@ -28,12 +30,6 @@ const DELTA_REACH: f32 = 0.7 * HEX_SIZE;
 const DELTA_SEGMENTS: usize = 2;
 const DELTA_WIDEN: f32 = 6.4;
 
-#[derive(Resource)]
-pub struct RiverWaterTexture {
-    handle: Handle<Image>,
-    configured: bool,
-}
-
 pub fn spawn_rivers(
     mut commands: Commands,
     map: Res<WorldMap>,
@@ -41,13 +37,26 @@ pub fn spawn_rivers(
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<RiverMaterial>>,
 ) {
-    let water = asset_server.load("textures/terrain/water.png");
+    // The water texture tiles along the flow, so it needs a repeating sampler.
+    let water = asset_server
+        .load_builder()
+        .with_settings(|settings: &mut ImageLoaderSettings| {
+            settings.sampler = ImageSampler::Descriptor(ImageSamplerDescriptor {
+                address_mode_u: ImageAddressMode::Repeat,
+                address_mode_v: ImageAddressMode::Repeat,
+                mag_filter: ImageFilterMode::Linear,
+                min_filter: ImageFilterMode::Linear,
+                mipmap_filter: ImageFilterMode::Linear,
+                ..default()
+            });
+        })
+        .load("textures/terrain/water.ktx2");
     let material = materials.add(RiverMaterial {
         params: RiverParams {
             tint: RIVER_TINT,
             scroll_speed: SCROLL_SPEED,
         },
-        water_texture: water.clone(),
+        water_texture: water,
     });
     for river in &map.0.rivers.rivers {
         commands.spawn((
@@ -56,32 +65,6 @@ pub fn spawn_rivers(
             Transform::from_xyz(0.0, 0.0, RIVER_Z),
         ));
     }
-    commands.insert_resource(RiverWaterTexture {
-        handle: water,
-        configured: false,
-    });
-}
-
-/// The water texture tiles along the flow, so it needs a repeating sampler
-/// once the asset arrives.
-pub fn configure_water_sampler(
-    mut texture: ResMut<RiverWaterTexture>,
-    mut images: ResMut<Assets<Image>>,
-) {
-    if texture.configured {
-        return;
-    }
-    let Some(mut image) = images.get_mut(&texture.handle) else {
-        return;
-    };
-    image.sampler = ImageSampler::Descriptor(ImageSamplerDescriptor {
-        address_mode_u: ImageAddressMode::Repeat,
-        address_mode_v: ImageAddressMode::Repeat,
-        mag_filter: ImageFilterMode::Linear,
-        min_filter: ImageFilterMode::Linear,
-        ..default()
-    });
-    texture.configured = true;
 }
 
 pub(crate) fn corner_jitter(corner: CornerId) -> Vec2 {

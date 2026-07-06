@@ -1,7 +1,8 @@
 use bevy::asset::RenderAssetUsages;
-use bevy::image::{ImageAddressMode, ImageFilterMode, ImageSampler, ImageSamplerDescriptor};
+use bevy::image::{
+    ImageAddressMode, ImageFilterMode, ImageLoaderSettings, ImageSampler, ImageSamplerDescriptor,
+};
 use bevy::prelude::*;
-use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
 use bevy::sprite_render::MeshMaterial2d;
 
 use crate::WorldMap;
@@ -12,25 +13,15 @@ const TERRAIN_Z: f32 = 0.0;
 const WARP_AMPLITUDE: f32 = 0.4 * HEX_SIZE;
 const WARP_FREQUENCY: f32 = 0.008;
 const BLEND_SHARPNESS: f32 = 1.3;
-const TEXTURE_SIZE: u32 = 256;
 
-/// Order must match `terrain_id`: the file index is the array layer. Layers
-/// past the terrain ids (beach) are paint-only layers used by the shader.
-const TERRAIN_TEXTURE_FILES: [&str; 9] = [
-    "deepWater",
-    "water",
-    "tropical",
-    "savanna",
-    "desert",
-    "temperate",
-    "tundra",
-    "arctic",
-    "beach",
-];
+/// Array texture with one layer per `terrain_id`; layers past the terrain ids
+/// (beach) are paint-only layers used by the shader. Baked with full mip
+/// chains by `tools/ktx2.py`, which owns the layer order.
+const TERRAIN_ARRAY_TEXTURE: &str = "textures/terrain/array.ktx2";
 
 #[derive(Resource)]
 pub struct TerrainAssets {
-    handles: Vec<Handle<Image>>,
+    texture: Handle<Image>,
     built: bool,
 }
 
@@ -39,18 +30,28 @@ pub struct TerrainAssets {
 pub struct TerrainTileData(pub Handle<Image>);
 
 pub fn load_terrain_textures(mut commands: Commands, asset_server: Res<AssetServer>) {
-    let handles = TERRAIN_TEXTURE_FILES
-        .iter()
-        .map(|name| asset_server.load(format!("textures/terrain/{name}.png")))
-        .collect();
+    let texture = asset_server
+        .load_builder()
+        .with_settings(|settings: &mut ImageLoaderSettings| {
+            settings.asset_usage = RenderAssetUsages::RENDER_WORLD;
+            settings.sampler = ImageSampler::Descriptor(ImageSamplerDescriptor {
+                address_mode_u: ImageAddressMode::Repeat,
+                address_mode_v: ImageAddressMode::Repeat,
+                mag_filter: ImageFilterMode::Linear,
+                min_filter: ImageFilterMode::Linear,
+                mipmap_filter: ImageFilterMode::Linear,
+                ..default()
+            });
+        })
+        .load(TERRAIN_ARRAY_TEXTURE);
     commands.insert_resource(TerrainAssets {
-        handles,
+        texture,
         built: false,
     });
 }
 
-/// Waits for the terrain textures, stacks them into one array texture and
-/// spawns the map-covering terrain quad.
+/// Waits for the terrain array texture, then spawns the map-covering terrain
+/// quad.
 pub fn spawn_terrain_when_loaded(
     mut commands: Commands,
     mut assets: ResMut<TerrainAssets>,
@@ -62,12 +63,10 @@ pub fn spawn_terrain_when_loaded(
     if assets.built {
         return;
     }
-    if !assets.handles.iter().all(|handle| images.contains(handle)) {
+    if !images.contains(&assets.texture) {
         return;
     }
 
-    let texture_array = build_texture_array(&assets.handles, &images);
-    let texture_array = images.add(texture_array);
     let tile_data = images.add(build_tile_data_image(&map.0));
     commands.insert_resource(TerrainTileData(tile_data.clone()));
     let bounds = map_bounds(&map.0);
@@ -80,7 +79,7 @@ pub fn spawn_terrain_when_loaded(
             blend_sharpness: BLEND_SHARPNESS,
         },
         tile_data,
-        terrain_textures: texture_array,
+        terrain_textures: assets.texture.clone(),
     });
     commands.spawn((
         Mesh2d(meshes.add(Rectangle::new(bounds.width(), bounds.height()))),
@@ -88,38 +87,4 @@ pub fn spawn_terrain_when_loaded(
         Transform::from_translation(bounds.center().extend(TERRAIN_Z)),
     ));
     assets.built = true;
-}
-
-fn build_texture_array(handles: &[Handle<Image>], images: &Assets<Image>) -> Image {
-    let mut data = Vec::with_capacity((TEXTURE_SIZE * TEXTURE_SIZE * 4) as usize * handles.len());
-    for handle in handles {
-        let image = images.get(handle).unwrap();
-        assert_eq!(image.texture_descriptor.size.width, TEXTURE_SIZE);
-        assert_eq!(image.texture_descriptor.size.height, TEXTURE_SIZE);
-        assert_eq!(
-            image.texture_descriptor.format,
-            TextureFormat::Rgba8UnormSrgb
-        );
-        data.extend_from_slice(image.data.as_ref().unwrap());
-    }
-    let mut array = Image::new(
-        Extent3d {
-            width: TEXTURE_SIZE,
-            height: TEXTURE_SIZE,
-            depth_or_array_layers: TERRAIN_TEXTURE_FILES.len() as u32,
-        },
-        TextureDimension::D2,
-        data,
-        TextureFormat::Rgba8UnormSrgb,
-        RenderAssetUsages::RENDER_WORLD,
-    );
-    array.sampler = ImageSampler::Descriptor(ImageSamplerDescriptor {
-        address_mode_u: ImageAddressMode::Repeat,
-        address_mode_v: ImageAddressMode::Repeat,
-        mag_filter: ImageFilterMode::Linear,
-        min_filter: ImageFilterMode::Linear,
-        mipmap_filter: ImageFilterMode::Linear,
-        ..default()
-    });
-    array
 }

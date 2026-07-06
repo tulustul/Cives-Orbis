@@ -16,9 +16,11 @@ use crate::{MapEdited, WorldMap};
 const DECOR_Z_BASE: f32 = 10.0;
 const Y_SORT_FACTOR: f32 = 1e-4;
 
-const MOUNTAIN_TEXTURE: &str = "textures/decors/mountain.png";
-const TREE_TEMPERATE_TEXTURE: &str = "textures/decors/tree-temperate-1.png";
-const TREE_TROPICAL_TEXTURE: &str = "textures/decors/tree-tropical-4.png";
+const MOUNTAIN_TEXTURE: &str = "textures/decors/mountain.ktx2";
+const TREE_TEMPERATE_TEXTURE: &str = "textures/decors/tree-temperate-1.ktx2";
+const TREE_TROPICAL_TEXTURE: &str = "textures/decors/tree-tropical-4.ktx2";
+// Display proportions of the original art; the ktx2s are stretched to
+// power-of-two and rendered through custom_size, so these still apply.
 const MOUNTAIN_ASPECT: f32 = 195.0 / 256.0;
 const TREE_ASPECT: f32 = 212.0 / 226.0;
 
