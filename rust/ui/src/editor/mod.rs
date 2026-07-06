@@ -8,7 +8,7 @@ pub use systems::*;
 
 use bevy::prelude::*;
 use bevy_react::{PointerCaptureSet, ReactAppExt};
-use rendering::{QuadProducersSet, WorldInputSet};
+use rendering::{QuadProducersSet, WorldInputSet, WorldMap};
 
 /// Channel registration, shared between the live app and bindings export.
 pub fn register_bindings(app: &mut App) {
@@ -31,7 +31,8 @@ pub fn add_editor_systems(app: &mut App) {
             (update_highlight, paint, select)
                 .chain()
                 .after(WorldInputSet)
-                .before(QuadProducersSet),
+                .before(QuadProducersSet)
+                .run_if(resource_exists::<WorldMap>),
         ),
     );
 }

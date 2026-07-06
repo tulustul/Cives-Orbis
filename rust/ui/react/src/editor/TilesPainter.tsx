@@ -4,7 +4,7 @@
 import { useEffect, useState } from "react";
 import { BevyStyle } from "bevy-react/jsx";
 import { bevy, EditorSetBrush } from "../bevy";
-import { Radio } from "./Radio";
+import { Radio } from "../components/Radio";
 import {
   BOOL_OPTIONS,
   CLIMATE_OPTIONS,

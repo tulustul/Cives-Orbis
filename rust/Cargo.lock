@@ -6052,6 +6052,8 @@ dependencies = [
  "bevy",
  "bevy-react",
  "data",
+ "map_generation",
+ "rand 0.9.4",
  "rendering",
  "serde",
  "sim",

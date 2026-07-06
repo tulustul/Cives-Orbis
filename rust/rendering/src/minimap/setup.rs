@@ -6,8 +6,8 @@ use bevy::mesh::PrimitiveTopology;
 use bevy::prelude::*;
 use bevy::sprite_render::MeshMaterial2d;
 
-use crate::WorldMap;
 use crate::camera::MainCamera;
+use crate::{MapScoped, WorldMap};
 use crate::layout::{HEX_SIZE, corner_position, map_bounds};
 use crate::minimap::{MINIMAP_LAYER, MinimapMaterial, MinimapParams, PALETTE_LEN};
 use crate::terrain::TerrainTileData;
@@ -64,6 +64,7 @@ pub fn setup(
         tile_data: tile_data.0.clone(),
     });
     commands.spawn((
+        MapScoped,
         Mesh2d(meshes.add(Rectangle::new(bounds.width(), bounds.height()))),
         MeshMaterial2d(material),
         Transform::from_translation(bounds.center().extend(MAP_Z)),
@@ -72,6 +73,7 @@ pub fn setup(
 
     if let Some(mesh) = river_lines_mesh(&map.0) {
         commands.spawn((
+            MapScoped,
             Mesh2d(meshes.add(mesh)),
             MeshMaterial2d(color_materials.add(RIVER_COLOR)),
             Transform::from_xyz(0.0, 0.0, RIVER_Z),

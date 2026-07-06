@@ -12,8 +12,8 @@ use bevy::diagnostic::{
 use bevy::prelude::*;
 use bevy::render::diagnostic::RenderDiagnosticsPlugin;
 use bevy::render::view::window::screenshot::{Screenshot, save_to_disk};
-use map_generation::{GeneratorOptions, generate_map};
-use rendering::{MapRenderingPlugin, WorldMap};
+use rendering::MapRenderingPlugin;
+use ui::NewGameRequest;
 
 const SCREENSHOT_AT_SECS: f32 = 3.0;
 const SCREENSHOT_EXIT_MARGIN_SECS: f32 = 2.0;
@@ -31,17 +31,6 @@ fn main() {
         return;
     }
 
-    let seed = std::env::var("CIVES_SEED")
-        .ok()
-        .and_then(|value| value.parse().ok())
-        .unwrap_or_else(rand::random::<u64>);
-    println!("map seed: {seed}");
-    let map = generate_map(&GeneratorOptions {
-        seed,
-        width: 100,
-        height: 60,
-        ..Default::default()
-    });
     let mut window = Window::default();
     if std::env::var("CIVES_SCREENSHOT").is_ok() {
         window.resolution = (1600, 900).into();
@@ -65,8 +54,7 @@ fn main() {
             DiagnosticsOverlayPlugin,
         ))
         .register_diagnostic(Diagnostic::new(VISIBLE_ENTITIES))
-        .insert_resource(WorldMap(map))
-        .add_systems(Startup, spawn_diagnostics_overlays)
+        .add_systems(Startup, (autostart, spawn_diagnostics_overlays))
         .add_systems(Last, measure_visible_entities)
         .add_systems(
             Update,
@@ -78,6 +66,25 @@ fn main() {
             ),
         )
         .run();
+}
+
+/// The game normally starts at the main menu with no map. CIVES_SCREENSHOT
+/// (the CLI rendering-inspection flow) and CIVES_AUTOSTART skip it by queueing
+/// a default game through the same path the menu uses; CIVES_AUTOSTART=0
+/// forces the menu even under CIVES_SCREENSHOT (to inspect the menu itself).
+fn autostart(mut commands: Commands) {
+    let autostart = match std::env::var("CIVES_AUTOSTART") {
+        Ok(value) => value != "0",
+        Err(_) => std::env::var("CIVES_SCREENSHOT").is_ok(),
+    };
+    if !autostart {
+        return;
+    }
+    commands.insert_resource(NewGameRequest {
+        width: 100,
+        height: 60,
+        sea_level: 0.0,
+    });
 }
 
 /// Entities whose `ViewVisibility` passed culling this frame — "drawn" vs the

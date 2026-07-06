@@ -27,19 +27,26 @@ fn max_scale(map: &MapData, window: &Window) -> f32 {
     (bounds.width() / window.width()).max(bounds.height() / window.height()) * MAX_ZOOM_OUT_MARGIN
 }
 
-pub fn setup(mut commands: Commands, map: Res<WorldMap>, window: Single<&Window>) {
+/// Spawns the main camera. It exists even with no game running (the UI needs
+/// a camera); [`frame_map`] points it at the map once one is created.
+pub fn setup(mut commands: Commands) {
+    commands.spawn((Camera2d, MainCamera));
+}
+
+/// Centers the camera on the freshly created map at the default zoom.
+pub fn frame_map(
+    map: Res<WorldMap>,
+    window: Single<&Window>,
+    camera: Single<(&mut Transform, &mut Projection), With<MainCamera>>,
+) {
     let bounds = map_bounds(&map.0);
     let scale = DEFAULT_VIEW_HEXES * SQRT3 * HEX_SIZE / window.width();
     let (center, scale) = dev_view_override().unwrap_or((bounds.center(), scale));
-    commands.spawn((
-        Camera2d,
-        MainCamera,
-        Projection::Orthographic(OrthographicProjection {
-            scale: scale.clamp(MIN_SCALE, max_scale(&map.0, &window)),
-            ..OrthographicProjection::default_2d()
-        }),
-        Transform::from_translation(center.extend(0.0)),
-    ));
+    let (mut transform, mut projection) = camera.into_inner();
+    if let Projection::Orthographic(orthographic) = &mut *projection {
+        orthographic.scale = scale.clamp(MIN_SCALE, max_scale(&map.0, &window));
+    }
+    transform.translation = center.extend(0.0);
 }
 
 /// CIVES_VIEW="x,y,scale" positions the camera at startup — used together

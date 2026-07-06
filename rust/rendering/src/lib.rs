@@ -21,9 +21,26 @@ pub use camera::MainCamera;
 pub use layout::*;
 pub use minimap::MINIMAP_LAYER;
 pub use quads::{DecorLayer, QuadId, QuadProducersSet, QuadStore, StaticQuad};
+use terrain::TerrainTileData;
 
 #[derive(Resource)]
 pub struct WorldMap(pub MapData);
+
+/// Fired once right after a fresh `WorldMap` resource is inserted. Systems in
+/// [`MapSetupSet`] build the map-sized scene from it the same frame.
+#[derive(Message)]
+pub struct WorldMapCreated;
+
+/// Marks every entity derived from the current map (terrain quad, river
+/// meshes, quad chunks, minimap scene/camera). [`clear_map_scene`] despawns
+/// them all; anything map-scoped spawned elsewhere must carry this marker.
+#[derive(Component)]
+pub struct MapScoped;
+
+/// Systems building the map-sized scene on [`WorldMapCreated`]. Whatever
+/// creates the map must run before this set in the same frame.
+#[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
+pub struct MapSetupSet;
 
 /// Fired after mutating `WorldMap` tiles, carrying the edited tile coords.
 /// Rendering refreshes the terrain texture and rebuilds the decor chunks the
@@ -68,6 +85,7 @@ impl Plugin for MapRenderingPlugin {
         ));
         app.init_gizmo_group::<minimap::MinimapGizmos>();
         app.add_message::<MapEdited>();
+        app.add_message::<WorldMapCreated>();
         app.init_resource::<HoveredTile>();
         app.init_resource::<HighlightedTiles>();
         app.init_resource::<WorldPointerBlocked>();
@@ -77,35 +95,78 @@ impl Plugin for MapRenderingPlugin {
             (
                 camera::setup,
                 terrain::load_terrain_textures,
-                (terrain::create_tile_data, minimap::setup).chain(),
                 minimap::configure_gizmos,
+            ),
+        );
+        app.configure_sets(Update, MapSetupSet.before(QuadProducersSet));
+        app.add_systems(
+            Update,
+            (
+                (terrain::create_tile_data, minimap::setup).chain(),
                 rivers::spawn_rivers,
                 (quads::setup, decors::spawn_decors).chain(),
-            ),
+                camera::frame_map,
+            )
+                .in_set(MapSetupSet)
+                .run_if(on_message::<WorldMapCreated>),
         );
         app.add_systems(
             Update,
             (
-                terrain::spawn_terrain_when_loaded,
-                camera::pan_keyboard,
-                minimap::draw_view_rect,
+                terrain::spawn_terrain_when_loaded
+                    .after(MapSetupSet)
+                    .run_if(resource_exists::<TerrainTileData>),
+                camera::pan_keyboard.run_if(resource_exists::<WorldMap>),
+                minimap::draw_view_rect.run_if(resource_exists::<WorldMap>),
             ),
         );
         app.add_systems(
             Update,
-            (camera::pan_mouse, camera::zoom, picking::pick_hovered_tile).in_set(WorldInputSet),
+            (camera::pan_mouse, camera::zoom, picking::pick_hovered_tile)
+                .in_set(WorldInputSet)
+                .run_if(resource_exists::<WorldMap>),
         );
         app.configure_sets(Update, QuadProducersSet.after(WorldInputSet));
         app.add_systems(
             Update,
-            (terrain::refresh_on_map_edited, terrain::apply_highlight).after(WorldInputSet),
+            (terrain::refresh_on_map_edited, terrain::apply_highlight)
+                .after(WorldInputSet)
+                .run_if(resource_exists::<WorldMap>),
         );
         app.add_systems(
             Update,
             (
                 decors::refresh_decors_on_edit.in_set(QuadProducersSet),
                 quads::rebake_dirty_chunks.after(QuadProducersSet),
-            ),
+            )
+                .run_if(resource_exists::<QuadStore>),
         );
     }
+}
+
+/// THE single place that destroys a running game's world: despawns every
+/// [`MapScoped`] entity and removes/resets all map-sized rendering state. A
+/// missed `resource_exists::<WorldMap>` gate elsewhere then fails loudly
+/// instead of silently rendering the old map.
+pub fn clear_map_scene(world: &mut World) {
+    let scoped: Vec<Entity> = world
+        .query_filtered::<Entity, With<MapScoped>>()
+        .iter(world)
+        .collect();
+    for entity in scoped {
+        world.despawn(entity);
+    }
+    world.remove_resource::<WorldMap>();
+    world.remove_resource::<TerrainTileData>();
+    world.remove_resource::<QuadStore>();
+    world.remove_resource::<quads::QuadChunkRenderState>();
+    if let Some(mut assets) = world.get_resource_mut::<terrain::TerrainAssets>() {
+        assets.built = false;
+    }
+    world.insert_resource(decors::DecorQuads::default());
+    world.insert_resource(HoveredTile::default());
+    world.insert_resource(HighlightedTiles::default());
+    // Stale coords queued last frame would index out of bounds on a smaller
+    // new map.
+    world.resource_mut::<Messages<MapEdited>>().clear();
 }

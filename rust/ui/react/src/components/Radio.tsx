@@ -1,7 +1,8 @@
 // Generic radio group (bevy-react has no radio primitive).
 
 import { BevyStyle } from "bevy-react/jsx";
-import type { Choice } from "./constants";
+
+export type Choice<T> = { label: string; value: T };
 
 export function Radio<T>({
   label,

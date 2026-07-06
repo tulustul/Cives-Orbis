@@ -2,8 +2,7 @@
 // unions in bevy.ts so they can never drift from the Rust definitions.
 
 import type { Climate, LandForm, SeaLevel } from "../bevy";
-
-export type Choice<T> = { label: string; value: T };
+import type { Choice } from "../components/Radio";
 
 const IGNORE = { label: "ignore", value: null };
 

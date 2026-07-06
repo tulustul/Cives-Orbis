@@ -5,9 +5,11 @@ edition.workspace = true
 
 [dependencies]
 data = { workspace = true, features = ["typescript"] }
+map_generation = { workspace = true }
 rendering = { workspace = true }
 sim = { workspace = true }
 bevy = { workspace = true }
 bevy-react = { workspace = true }
+rand = { workspace = true }
 serde = { workspace = true }
 ts-rs = { workspace = true }

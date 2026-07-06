@@ -12,9 +12,9 @@ use data::{CornerId, MapData, River, SeaLevel};
 use rand::{Rng, SeedableRng};
 use rand_pcg::Pcg64Mcg;
 
-use crate::WorldMap;
 use crate::layout::{HEX_SIZE, corner_position, tile_center};
 use crate::rivers::{RiverMaterial, RiverParams};
+use crate::{MapScoped, WorldMap};
 
 const RIVER_Z: f32 = 5.0;
 const BASE_WIDTH: f32 = 16.0;
@@ -60,6 +60,7 @@ pub fn spawn_rivers(
     });
     for river in &map.0.rivers.rivers {
         commands.spawn((
+            MapScoped,
             Mesh2d(meshes.add(build_river_mesh(river, &map.0))),
             MeshMaterial2d(material.clone()),
             Transform::from_xyz(0.0, 0.0, RIVER_Z),

@@ -5,9 +5,9 @@ use bevy::image::{
 use bevy::prelude::*;
 use bevy::sprite_render::MeshMaterial2d;
 
-use crate::WorldMap;
 use crate::layout::{HEX_SIZE, map_bounds};
 use crate::terrain::{TerrainMaterial, TerrainParams, build_tile_data_image};
+use crate::{MapScoped, WorldMap};
 
 const TERRAIN_Z: f32 = 0.0;
 const WARP_AMPLITUDE: f32 = 0.4 * HEX_SIZE;
@@ -22,7 +22,8 @@ const TERRAIN_ARRAY_TEXTURE: &str = "textures/terrain/array.ktx2";
 #[derive(Resource)]
 pub struct TerrainAssets {
     texture: Handle<Image>,
-    built: bool,
+    /// Reset by `clear_map_scene` so the next map spawns a fresh quad.
+    pub(crate) built: bool,
 }
 
 /// Handle to the per-tile data texture, kept so edits can patch it live.
@@ -89,6 +90,7 @@ pub fn spawn_terrain_when_loaded(
         terrain_textures: assets.texture.clone(),
     });
     commands.spawn((
+        MapScoped,
         Mesh2d(meshes.add(Rectangle::new(bounds.width(), bounds.height()))),
         MeshMaterial2d(material),
         Transform::from_translation(bounds.center().extend(TERRAIN_Z)),

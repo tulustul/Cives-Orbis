@@ -19,6 +19,11 @@ size: number, seaLevel: SeaLevel | null, landForm: LandForm | null, climate: Cli
 export type EditorSetMode = { mode: EditorMode, };
 export type EditorTileSelected = { x: number, y: number, seaLevel: SeaLevel, landForm: LandForm, climate: Climate, forest: boolean, wetlands: boolean, };
 export type EditorUpdateTile = { x: number, y: number, seaLevel: SeaLevel | null, landForm: LandForm | null, climate: Climate | null, forest: boolean | null, wetlands: boolean | null, };
+export type GameDestroy = Record<string, never>;
+export type GameNew = { width: number, height: number, seaLevel: number, };
+export type GameQuit = Record<string, never>;
+export type GameState = { running: boolean, };
+export type GameStateChanged = { running: boolean, };
 export type KeyDown = KeyboardEventData;
 export type KeyUp = KeyboardEventData;
 export type KeyboardEventData = { 
@@ -54,17 +59,22 @@ export interface ReactMessages {
   "editor.setBrush": EditorSetBrush;
   "editor.setMode": EditorSetMode;
   "editor.updateTile": EditorUpdateTile;
+  "game.destroy": GameDestroy;
+  "game.new": GameNew;
+  "game.quit": GameQuit;
   "minimap.pan": MinimapPan;
 }
 
 /** Every `request` name and its request/response types. */
 export interface ReactRequests {
+  "game.getState": { request: null; response: GameState };
   "minimap.getInfo": { request: null; response: MinimapInfo };
 }
 
 /** Every Bevy → React event name and the payload it carries. */
 export interface ReactEvents {
   "editor.tileSelected": EditorTileSelected;
+  "game.stateChanged": GameStateChanged;
   keyDown: KeyDown;
   keyUp: KeyUp;
 }
@@ -110,6 +120,12 @@ export const bevy = {
     setBrush(value: EditorSetBrush): void { emit("editor.setBrush", value); },
     setMode(value: EditorSetMode): void { emit("editor.setMode", value); },
     updateTile(value: EditorUpdateTile): void { emit("editor.updateTile", value); },
+  },
+  game: {
+    destroy(value: GameDestroy): void { emit("game.destroy", value); },
+    getState(): Promise<GameState> { return request("game.getState", null); },
+    new(value: GameNew): void { emit("game.new", value); },
+    quit(value: GameQuit): void { emit("game.quit", value); },
   },
   minimap: {
     getInfo(): Promise<MinimapInfo> { return request("minimap.getInfo", null); },

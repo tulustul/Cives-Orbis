@@ -7,6 +7,7 @@ use bevy::mesh::{Indices, PrimitiveTopology};
 use bevy::prelude::*;
 use bevy::sprite_render::MeshMaterial2d;
 
+use crate::MapScoped;
 use crate::quads::material::QuadsMaterial;
 use crate::quads::store::{QuadId, QuadStore, StaticQuad};
 
@@ -136,6 +137,7 @@ pub fn rebake_dirty_chunks(
                 let entity = commands
                     .spawn((
                         QuadChunk,
+                        MapScoped,
                         Mesh2d(handle.clone()),
                         MeshMaterial2d(state.material.clone()),
                         chunk_transform(&store, chunk),
