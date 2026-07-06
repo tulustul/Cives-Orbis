@@ -1,6 +1,16 @@
 //! The playable game: glues sim, rendering, ui and ai into a Bevy app.
 
+use bevy::dev_tools::diagnostics_overlay::{
+    DiagnosticsOverlay, DiagnosticsOverlayItem, DiagnosticsOverlayPlane, DiagnosticsOverlayPlugin,
+    DiagnosticsOverlayStatistic,
+};
+use bevy::diagnostic::{
+    Diagnostic, DiagnosticPath, Diagnostics, DiagnosticsStore, EntityCountDiagnosticsPlugin,
+    FrameTimeDiagnosticsPlugin, RegisterDiagnostic, SystemInformationDiagnosticsPlugin,
+};
 use bevy::prelude::*;
+use bevy::camera::visibility::ViewVisibility;
+use bevy::render::diagnostic::RenderDiagnosticsPlugin;
 use bevy::render::view::window::screenshot::{Screenshot, save_to_disk};
 use map_generation::{GeneratorOptions, generate_map};
 use rendering::{MapRenderingPlugin, WorldMap};
@@ -43,9 +53,130 @@ fn main() {
         }))
         .add_plugins(MapRenderingPlugin)
         .add_plugins(ui::GameUiPlugin)
+        .add_plugins((
+            FrameTimeDiagnosticsPlugin::default(),
+            EntityCountDiagnosticsPlugin::default(),
+            SystemInformationDiagnosticsPlugin,
+            RenderDiagnosticsPlugin,
+            DiagnosticsOverlayPlugin,
+        ))
+        .register_diagnostic(Diagnostic::new(VISIBLE_ENTITIES))
         .insert_resource(WorldMap(map))
-        .add_systems(Update, dev_screenshot)
+        .add_systems(Startup, spawn_diagnostics_overlays)
+        .add_systems(Last, measure_visible_entities)
+        .add_systems(
+            Update,
+            (
+                spawn_render_passes_overlay,
+                cascade_overlay_windows,
+                toggle_diagnostics_overlays,
+                dev_screenshot,
+            ),
+        )
         .run();
+}
+
+/// Entities whose `ViewVisibility` passed culling this frame — "drawn" vs the
+/// `entity_count` total. (True draw-call counts aren't exposed by Bevy; the
+/// per-pass GPU times in the Render window are the closest signal.)
+const VISIBLE_ENTITIES: DiagnosticPath = DiagnosticPath::const_new("visible_entities");
+
+const OVERLAY_CASCADE_OFFSET: f32 = 32.0;
+const OVERLAY_CASCADE_STEP: f32 = 28.0;
+
+fn spawn_diagnostics_overlays(mut commands: Commands) {
+    commands.spawn(DiagnosticsOverlay::fps());
+    commands.spawn(DiagnosticsOverlay::new(
+        "Entities",
+        vec![
+            DiagnosticsOverlayItem {
+                path: EntityCountDiagnosticsPlugin::ENTITY_COUNT,
+                statistic: DiagnosticsOverlayStatistic::Value,
+                precision: 0,
+            },
+            DiagnosticsOverlayItem {
+                path: VISIBLE_ENTITIES,
+                statistic: DiagnosticsOverlayStatistic::Value,
+                precision: 0,
+            },
+        ],
+    ));
+    commands.spawn(DiagnosticsOverlay::new(
+        "System",
+        vec![
+            DiagnosticsOverlayItem {
+                path: SystemInformationDiagnosticsPlugin::PROCESS_CPU_USAGE,
+                statistic: DiagnosticsOverlayStatistic::Smoothed,
+                precision: 1,
+            },
+            DiagnosticsOverlayItem {
+                path: SystemInformationDiagnosticsPlugin::PROCESS_MEM_USAGE,
+                statistic: DiagnosticsOverlayStatistic::Value,
+                precision: 0,
+            },
+        ],
+    ));
+}
+
+fn measure_visible_entities(mut diagnostics: Diagnostics, visibles: Query<&ViewVisibility>) {
+    let count = visibles.iter().filter(|visibility| visibility.get()).count();
+    diagnostics.add_measurement(&VISIBLE_ENTITIES, || count as f64);
+}
+
+/// The render-pass diagnostics ("render/<pass>/elapsed_{cpu,gpu}") only exist
+/// once `RenderDiagnosticsPlugin` has recorded a frame, so this window is
+/// built from whatever paths have appeared instead of a hardcoded list.
+fn spawn_render_passes_overlay(
+    mut commands: Commands,
+    store: Res<DiagnosticsStore>,
+    mut spawned: Local<bool>,
+) {
+    if *spawned {
+        return;
+    }
+    let mut items: Vec<DiagnosticsOverlayItem> = store
+        .iter()
+        .filter(|diagnostic| diagnostic.path().as_str().starts_with("render/"))
+        .map(|diagnostic| DiagnosticsOverlayItem {
+            path: diagnostic.path().clone(),
+            statistic: DiagnosticsOverlayStatistic::Smoothed,
+            precision: 2,
+        })
+        .collect();
+    if items.is_empty() {
+        return;
+    }
+    items.sort_by(|a, b| a.path.as_str().cmp(b.path.as_str()));
+    commands.spawn(DiagnosticsOverlay::new("Render passes", items));
+    *spawned = true;
+}
+
+/// Every overlay window spawns hardcoded at the same top-left offset; cascade
+/// them so they land distinguishable and draggable instead of stacked.
+fn cascade_overlay_windows(
+    mut windows: Query<&mut Node, (With<DiagnosticsOverlay>, Added<Node>)>,
+    mut index: Local<f32>,
+) {
+    for mut node in &mut windows {
+        node.left = Val::Px(OVERLAY_CASCADE_OFFSET + *index * OVERLAY_CASCADE_STEP);
+        node.top = Val::Px(OVERLAY_CASCADE_OFFSET + *index * OVERLAY_CASCADE_STEP);
+        *index += 1.0;
+    }
+}
+
+/// F3 shows/hides all diagnostics windows at once.
+fn toggle_diagnostics_overlays(
+    keys: Res<ButtonInput<KeyCode>>,
+    plane: Single<&mut Visibility, With<DiagnosticsOverlayPlane>>,
+) {
+    if !keys.just_pressed(KeyCode::F3) {
+        return;
+    }
+    let mut visibility = plane.into_inner();
+    *visibility = match *visibility {
+        Visibility::Hidden => Visibility::Inherited,
+        _ => Visibility::Hidden,
+    };
 }
 
 const SECOND_SHOT_OFFSET_SECS: f32 = 0.75;

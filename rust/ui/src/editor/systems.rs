@@ -30,12 +30,28 @@ impl Default for EditorState {
 }
 
 /// Mirrors bevy-react's pointer capture into the rendering-side gate, so
-/// camera pan/zoom ignore the mouse while it interacts with the UI.
+/// camera pan/zoom ignore the mouse while it interacts with the UI. Also
+/// blocks over pointer-blocking bevy_ui nodes picked by `HoverMap` (e.g. the
+/// diagnostics overlay), which bevy-react's capture knows nothing about.
+/// bevy-react mirrors `FocusPolicy` into `Pickable.should_block_lower`
+/// (`false` for plain pass-through containers like the full-screen React
+/// root), and a `Node` with no `Pickable` at all blocks by bevy_ui default —
+/// so "blocks lower" is exactly the "UI owns this pixel" signal.
 pub fn sync_pointer_block(
     capture: Res<PointerCapture>,
+    hover_map: Res<bevy::picking::hover::HoverMap>,
+    ui_nodes: Query<Option<&bevy::picking::Pickable>, With<Node>>,
     mut blocked: ResMut<WorldPointerBlocked>,
 ) {
-    let captured = capture.is_captured();
+    let over_blocking_ui = hover_map
+        .values()
+        .flat_map(|hits| hits.keys())
+        .any(|entity| match ui_nodes.get(*entity) {
+            Ok(Some(pickable)) => pickable.should_block_lower,
+            Ok(None) => true,
+            Err(_) => false,
+        });
+    let captured = capture.is_captured() || over_blocking_ui;
     if blocked.0 != captured {
         blocked.0 = captured;
     }
