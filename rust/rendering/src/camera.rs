@@ -1,13 +1,13 @@
 use bevy::input::mouse::{MouseMotion, MouseWheel};
 use bevy::prelude::*;
 
-use crate::WorldMap;
 use crate::layout::map_bounds;
+use crate::{WorldMap, WorldPointerBlocked};
 
 const PAN_SPEED: f32 = 1200.0;
 const ZOOM_STEP: f32 = 1.15;
 const MIN_SCALE: f32 = 0.3;
-const MAX_SCALE: f32 = 14.0;
+const MAX_SCALE: f32 = 25.0;
 const INITIAL_VIEW_FRACTION: f32 = 0.9;
 
 pub fn setup(mut commands: Commands, map: Res<WorldMap>, window: Single<&Window>) {
@@ -65,10 +65,12 @@ pub fn pan_keyboard(
 
 pub fn pan_mouse(
     buttons: Res<ButtonInput<MouseButton>>,
+    blocked: Res<WorldPointerBlocked>,
     mut motion: MessageReader<MouseMotion>,
     camera: Single<(&mut Transform, &Projection), With<Camera2d>>,
 ) {
-    if !buttons.pressed(MouseButton::Middle) && !buttons.pressed(MouseButton::Right) {
+    if blocked.0 || (!buttons.pressed(MouseButton::Middle) && !buttons.pressed(MouseButton::Right))
+    {
         motion.clear();
         return;
     }
@@ -82,9 +84,14 @@ pub fn pan_mouse(
 }
 
 pub fn zoom(
+    blocked: Res<WorldPointerBlocked>,
     mut wheel: MessageReader<MouseWheel>,
     camera: Single<&mut Projection, With<Camera2d>>,
 ) {
+    if blocked.0 {
+        wheel.clear();
+        return;
+    }
     let steps: f32 = wheel.read().map(|event| event.y.signum()).sum();
     if steps == 0.0 {
         return;

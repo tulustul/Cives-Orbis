@@ -1,2 +1,40 @@
-//! UI bridge: exposes `sim` state and commands to the React UI over
-//! bevy-react typed channels.
+//! UI bridge: exposes game state and commands to the React UI over
+//! bevy-react typed channels. Currently: the map editor (always on).
+//!
+//! Dev workflow: `npm run watch` in `ui/react/` rebuilds the JS bundle (hot
+//! reloaded); after changing any `#[react_*]` type run `npm run bevy:generate`
+//! there to refresh `src/bevy.ts`.
+
+mod editor;
+
+use bevy::prelude::*;
+use bevy_react::{ReactAppExt, ReactUiPlugin};
+
+pub use editor::*;
+
+/// Built by `npm run build` in `ui/react/`; resolved relative to this crate so
+/// the game can be run from any working directory.
+const BUNDLE_PATH: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/react/dist/app.js");
+
+pub struct GameUiPlugin;
+
+impl Plugin for GameUiPlugin {
+    fn build(&self, app: &mut App) {
+        app.add_plugins(ReactUiPlugin::new(BUNDLE_PATH));
+        register_react_bindings(app);
+        editor::add_editor_systems(app);
+    }
+}
+
+/// All React channel registrations, shared with the bindings export so the
+/// generated TypeScript can never drift from what the app actually handles.
+pub fn register_react_bindings(app: &mut App) {
+    editor::register_bindings(app);
+}
+
+/// Writes the typed TypeScript client (`bevy.ts`) for the React app.
+pub fn export_typescript_bindings(path: &str) -> std::io::Result<()> {
+    let mut app = App::new();
+    register_react_bindings(&mut app);
+    app.export_react_typescript(path)
+}

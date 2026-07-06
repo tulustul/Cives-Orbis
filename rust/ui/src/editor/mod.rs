@@ -1,0 +1,34 @@
+//! Map editor: React panel bindings plus the Bevy systems they drive.
+
+mod messages;
+mod systems;
+
+pub use messages::*;
+pub use systems::*;
+
+use bevy::prelude::*;
+use bevy_react::{PointerCaptureSet, ReactAppExt};
+use rendering::WorldInputSet;
+
+/// Channel registration, shared between the live app and bindings export.
+pub fn register_bindings(app: &mut App) {
+    app.add_react_handler(on_set_mode);
+    app.add_react_handler(on_set_brush);
+    app.add_react_handler(on_update_tile);
+    app.add_react_event::<EditorTileSelected>();
+}
+
+pub fn add_editor_systems(app: &mut App) {
+    app.init_resource::<EditorState>();
+    app.add_systems(
+        Update,
+        (
+            sync_pointer_block
+                .after(PointerCaptureSet)
+                .before(WorldInputSet),
+            (update_highlight, paint, select)
+                .chain()
+                .after(WorldInputSet),
+        ),
+    );
+}

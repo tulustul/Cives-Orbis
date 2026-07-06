@@ -9,6 +9,18 @@ const SCREENSHOT_AT_SECS: f32 = 3.0;
 const SCREENSHOT_EXIT_MARGIN_SECS: f32 = 2.0;
 
 fn main() {
+    // `cargo run -p game -- --export-bindings <path>` writes the typed React
+    // client and exits (used by `npm run bevy:generate` in ui/react).
+    let mut args = std::env::args().skip(1);
+    if args.next().as_deref() == Some("--export-bindings") {
+        let path = args
+            .next()
+            .expect("--export-bindings requires an output path");
+        ui::export_typescript_bindings(&path).expect("failed to write TypeScript bindings");
+        println!("wrote React bindings to {path}");
+        return;
+    }
+
     let seed = std::env::var("CIVES_SEED")
         .ok()
         .and_then(|value| value.parse().ok())
@@ -16,6 +28,8 @@ fn main() {
     println!("map seed: {seed}");
     let map = generate_map(&GeneratorOptions {
         seed,
+        width: 200,
+        height:120,
         ..Default::default()
     });
     let mut window = Window::default();
@@ -28,6 +42,7 @@ fn main() {
             ..default()
         }))
         .add_plugins(MapRenderingPlugin)
+        .add_plugins(ui::GameUiPlugin)
         .insert_resource(WorldMap(map))
         .add_systems(Update, dev_screenshot)
         .run();

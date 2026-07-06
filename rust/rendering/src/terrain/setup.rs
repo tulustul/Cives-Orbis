@@ -34,6 +34,10 @@ pub struct TerrainAssets {
     built: bool,
 }
 
+/// Handle to the per-tile data texture, kept so edits can patch it live.
+#[derive(Resource)]
+pub struct TerrainTileData(pub Handle<Image>);
+
 pub fn load_terrain_textures(mut commands: Commands, asset_server: Res<AssetServer>) {
     let handles = TERRAIN_TEXTURE_FILES
         .iter()
@@ -64,6 +68,8 @@ pub fn spawn_terrain_when_loaded(
 
     let texture_array = build_texture_array(&assets.handles, &images);
     let texture_array = images.add(texture_array);
+    let tile_data = images.add(build_tile_data_image(&map.0));
+    commands.insert_resource(TerrainTileData(tile_data.clone()));
     let bounds = map_bounds(&map.0);
     let material = materials.add(TerrainMaterial {
         params: TerrainParams {
@@ -73,7 +79,7 @@ pub fn spawn_terrain_when_loaded(
             warp_freq: WARP_FREQUENCY,
             blend_sharpness: BLEND_SHARPNESS,
         },
-        tile_data: images.add(build_tile_data_image(&map.0)),
+        tile_data,
         terrain_textures: texture_array,
     });
     commands.spawn((

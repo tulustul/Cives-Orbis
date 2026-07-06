@@ -7,11 +7,11 @@ use data::{Climate, LandForm, MapData, SeaLevel};
 use rand::{Rng, SeedableRng};
 use rand_pcg::Pcg64Mcg;
 
-use crate::WorldMap;
 use crate::layout::{
     HEX_SIZE, corner_position, map_bounds, shore_distance, tile_blend, tile_center, world_to_tile,
 };
 use crate::rivers::corner_jitter;
+use crate::{MapEdited, WorldMap};
 
 const DECOR_Z_BASE: f32 = 10.0;
 const Y_SORT_FACTOR: f32 = 1e-4;
@@ -42,16 +42,60 @@ const TREE_COAST_MARGIN: f32 = 0.5;
 const TREE_RIVER_MARGIN: f32 = 60.0;
 const SEGMENT_GRID_CELL: f32 = 256.0;
 
+/// After the last map edit, decors wait this long before respawning, so a
+/// drag-paint stroke triggers one rebuild instead of one per stamp.
+const RESPAWN_DEBOUNCE_SECS: f32 = 0.25;
+
+/// Marks every decor sprite so edits can despawn and rebuild them all.
+#[derive(Component)]
+pub struct Decor;
+
+#[derive(Resource, Default)]
+pub struct DecorsDirty {
+    dirty: bool,
+    last_edit_secs: f32,
+}
+
 fn decor_z(base_y: f32) -> f32 {
     DECOR_Z_BASE - base_y * Y_SORT_FACTOR
 }
 
 pub fn spawn_decors(mut commands: Commands, map: Res<WorldMap>, asset_server: Res<AssetServer>) {
+    spawn_all(&mut commands, &map.0, &asset_server);
+}
+
+fn spawn_all(commands: &mut Commands, map: &MapData, asset_server: &AssetServer) {
     let mountain = asset_server.load(MOUNTAIN_TEXTURE);
     let tree_temperate = asset_server.load(TREE_TEMPERATE_TEXTURE);
     let tree_tropical = asset_server.load(TREE_TROPICAL_TEXTURE);
-    spawn_mountains(&mut commands, &map.0, &mountain);
-    spawn_forests(&mut commands, &map.0, &tree_temperate, &tree_tropical);
+    spawn_mountains(commands, map, &mountain);
+    spawn_forests(commands, map, &tree_temperate, &tree_tropical);
+}
+
+/// Debounced full decor rebuild after map edits. Placement is deterministic
+/// (seeded per component / grid cell), so unchanged tiles get identical decors.
+pub fn respawn_decors_on_edit(
+    mut commands: Commands,
+    mut edits: MessageReader<MapEdited>,
+    mut state: ResMut<DecorsDirty>,
+    time: Res<Time>,
+    decors: Query<Entity, With<Decor>>,
+    map: Res<WorldMap>,
+    asset_server: Res<AssetServer>,
+) {
+    if !edits.is_empty() {
+        edits.clear();
+        state.dirty = true;
+        state.last_edit_secs = time.elapsed_secs();
+    }
+    if !state.dirty || time.elapsed_secs() - state.last_edit_secs < RESPAWN_DEBOUNCE_SECS {
+        return;
+    }
+    state.dirty = false;
+    for entity in &decors {
+        commands.entity(entity).despawn();
+    }
+    spawn_all(&mut commands, &map.0, &asset_server);
 }
 
 fn seeded_rng(key: impl Hash) -> Pcg64Mcg {
@@ -69,6 +113,7 @@ fn spawn_sprite(
     flip_x: bool,
 ) {
     commands.spawn((
+        Decor,
         Sprite {
             image: image.clone(),
             custom_size: Some(Vec2::new(width, width * aspect)),

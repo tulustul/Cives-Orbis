@@ -1,0 +1,212 @@
+//! Bevy-side editor logic: pointer arbitration, brush highlight, painting and
+//! tile selection. Brush/mode state lives here; React only sends changes.
+
+use std::collections::HashSet;
+
+use bevy::prelude::*;
+use bevy_react::{PointerCapture, ReactEvents};
+use data::{MapData, TileData};
+use rendering::{HighlightedTiles, HoveredTile, MapEdited, WorldMap, WorldPointerBlocked};
+
+use crate::editor::messages::{
+    EditorMode, EditorSetBrush, EditorSetMode, EditorTileSelected, EditorUpdateTile,
+};
+
+#[derive(Resource)]
+pub struct EditorState {
+    pub mode: EditorMode,
+    pub brush: EditorSetBrush,
+    pub selected: Option<(u32, u32)>,
+}
+
+impl Default for EditorState {
+    fn default() -> Self {
+        Self {
+            mode: EditorMode::Tile,
+            brush: EditorSetBrush::default(),
+            selected: None,
+        }
+    }
+}
+
+/// Mirrors bevy-react's pointer capture into the rendering-side gate, so
+/// camera pan/zoom ignore the mouse while it interacts with the UI.
+pub fn sync_pointer_block(
+    capture: Res<PointerCapture>,
+    mut blocked: ResMut<WorldPointerBlocked>,
+) {
+    let captured = capture.is_captured();
+    if blocked.0 != captured {
+        blocked.0 = captured;
+    }
+}
+
+/// Paint mode: highlight the brush footprint under the cursor. Tile mode:
+/// highlight the hovered tile plus the current selection.
+pub fn update_highlight(
+    state: Res<EditorState>,
+    hovered: Res<HoveredTile>,
+    blocked: Res<WorldPointerBlocked>,
+    map: Res<WorldMap>,
+    mut highlighted: ResMut<HighlightedTiles>,
+) {
+    let mut next = HashSet::new();
+    if !blocked.0
+        && let Some((x, y)) = hovered.0
+    {
+        match state.mode {
+            EditorMode::Paint => {
+                next.extend(map.0.tiles_in_range(x, y, state.brush.size.saturating_sub(1)));
+            }
+            EditorMode::Tile => {
+                next.insert((x, y));
+            }
+        }
+    }
+    if state.mode == EditorMode::Tile
+        && let Some(selected) = state.selected
+    {
+        next.insert(selected);
+    }
+    if highlighted.0 != next {
+        highlighted.0 = next;
+    }
+}
+
+/// Left-button painting. Stamps once per hovered tile per press, so holding
+/// the button drag-paints without rewriting the same tiles every frame.
+pub fn paint(
+    buttons: Res<ButtonInput<MouseButton>>,
+    state: Res<EditorState>,
+    hovered: Res<HoveredTile>,
+    blocked: Res<WorldPointerBlocked>,
+    mut map: ResMut<WorldMap>,
+    mut edited: MessageWriter<MapEdited>,
+    mut last_stamp: Local<Option<(u32, u32)>>,
+) {
+    // just_pressed also covers a press+release arriving within a single frame.
+    let painting =
+        buttons.pressed(MouseButton::Left) || buttons.just_pressed(MouseButton::Left);
+    if state.mode != EditorMode::Paint || blocked.0 || !painting {
+        *last_stamp = None;
+        return;
+    }
+    let Some((x, y)) = hovered.0 else {
+        *last_stamp = None;
+        return;
+    };
+    if *last_stamp == Some((x, y)) {
+        return;
+    }
+    *last_stamp = Some((x, y));
+
+    let brush = &state.brush;
+    let touches_tiles = brush.sea_level.is_some()
+        || brush.land_form.is_some()
+        || brush.climate.is_some()
+        || brush.forest.is_some()
+        || brush.wetlands.is_some();
+    if !touches_tiles {
+        return;
+    }
+    for (tx, ty) in map.0.tiles_in_range(x, y, brush.size.saturating_sub(1)) {
+        apply_fields(
+            map.0.get_mut(tx, ty),
+            brush.sea_level,
+            brush.land_form,
+            brush.climate,
+            brush.forest,
+            brush.wetlands,
+        );
+    }
+    edited.write(MapEdited);
+}
+
+/// Left-click tile selection in Tile mode; pushes the tile's values to React.
+pub fn select(
+    buttons: Res<ButtonInput<MouseButton>>,
+    mut state: ResMut<EditorState>,
+    hovered: Res<HoveredTile>,
+    blocked: Res<WorldPointerBlocked>,
+    map: Res<WorldMap>,
+    events: ReactEvents,
+) {
+    if state.mode != EditorMode::Tile || blocked.0 || !buttons.just_pressed(MouseButton::Left) {
+        return;
+    }
+    let Some((x, y)) = hovered.0 else {
+        return;
+    };
+    state.selected = Some((x, y));
+    send_tile_selected(&events, &map.0, x, y);
+}
+
+pub fn on_set_mode(message: On<EditorSetMode>, mut state: ResMut<EditorState>) {
+    state.mode = message.event().mode;
+}
+
+pub fn on_set_brush(message: On<EditorSetBrush>, mut state: ResMut<EditorState>) {
+    state.brush = message.event().clone();
+}
+
+pub fn on_update_tile(
+    message: On<EditorUpdateTile>,
+    mut map: ResMut<WorldMap>,
+    mut state: ResMut<EditorState>,
+    mut edited: MessageWriter<MapEdited>,
+    events: ReactEvents,
+) {
+    let update = message.event();
+    if update.x >= map.0.width || update.y >= map.0.height {
+        return;
+    }
+    apply_fields(
+        map.0.get_mut(update.x, update.y),
+        update.sea_level,
+        update.land_form,
+        update.climate,
+        update.forest,
+        update.wetlands,
+    );
+    edited.write(MapEdited);
+    state.selected = Some((update.x, update.y));
+    send_tile_selected(&events, &map.0, update.x, update.y);
+}
+
+fn apply_fields(
+    tile: &mut TileData,
+    sea_level: Option<data::SeaLevel>,
+    land_form: Option<data::LandForm>,
+    climate: Option<data::Climate>,
+    forest: Option<bool>,
+    wetlands: Option<bool>,
+) {
+    if let Some(sea_level) = sea_level {
+        tile.sea_level = sea_level;
+    }
+    if let Some(land_form) = land_form {
+        tile.land_form = land_form;
+    }
+    if let Some(climate) = climate {
+        tile.climate = climate;
+    }
+    if let Some(forest) = forest {
+        tile.forest = forest;
+    }
+    if let Some(wetlands) = wetlands {
+        tile.wetlands = wetlands;
+    }
+}
+
+fn send_tile_selected(events: &ReactEvents, map: &MapData, x: u32, y: u32) {
+    let tile = map.get(x, y);
+    events.send(&EditorTileSelected {
+        x,
+        y,
+        sea_level: tile.sea_level,
+        land_form: tile.land_form,
+        climate: tile.climate,
+        forest: tile.forest,
+        wetlands: tile.wetlands,
+    });
+}

@@ -4,6 +4,10 @@ version.workspace = true
 edition.workspace = true
 
 [dependencies]
+data = { workspace = true, features = ["typescript"] }
+rendering = { workspace = true }
 sim = { workspace = true }
 bevy = { workspace = true }
 bevy-react = { workspace = true }
+serde = { workspace = true }
+ts-rs = { workspace = true }

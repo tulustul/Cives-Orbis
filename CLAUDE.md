@@ -1,33 +1,96 @@
-# Cives Orbis Development Guide
+# CLAUDE.md
 
-- Don't run any code linting.
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
-## Build Commands
+Cives Orbis is a turn-based strategy game inspired by the Civilization series. The repository contains **two implementations**:
 
-- Run development server: `npm run dev`
-- Build project: `npm run build`
-- Lint code: `npm run lint`
-- Run tests: `vitest run [filepath]` (e.g., `vitest run src/core/combat.spec.ts`)
+- **TypeScript original** (`src/`) — the full, playable web game (React + PixiJS + Web Worker). This is the reference implementation.
+- **Rust rewrite** (`rust/`) — an early-stage Bevy port. Map generation and map rendering work; simulation, AI, UI, and persistence are stubs.
 
-## Code Style Guidelines
+The TS project is the source of truth for game rules and data. When porting to Rust, consult the corresponding TS module rather than inventing behavior.
 
-- Use TypeScript with strict mode enabled
-- Path aliases: Use `@/` prefix for imports (e.g., `import { Game } from "@/core/game"`)
-- React: Use functional components with hooks
-- State management: RxJS for game state, Zustand for UI state
+---
+
+# TypeScript original (`src/`)
+
+## Commands
+
+- Dev server: `npm run dev`
+- Build: `npm run build`
+- Tests: `npm test` (vitest run); single test: `vitest run src/core/combat.spec.ts`
+- Don't run code linting unasked (`npm run lint` exists).
+- Asset/data pipelines: `npm run build:atlas`, `build:assets`, `build:schemas` (regenerate JSON schemas after changing `Json*` types; `-- JsonBuildings` for one schema), `build:techtree`.
+
+## Architecture
+
+Two-thread architecture, **enforced by eslint-plugin-boundaries** (`eslint.config.js`):
+
+- **worker side** (`src/core/`, `src/ai/`, `src/map-generators/`) — all game logic runs in a Web Worker. No DOM.
+- **main side** (`src/ui/`, `src/renderer/`, `src/bridge/`, `src/utils/`) — React UI and PixiJS renderer.
+- **`src/shared/`** — plain-data types/enums, the only module both sides may import. Main and worker code cannot import each other; they exchange only `shared` types.
+
+### Bridge (main ↔ worker)
+
+- `bridge/bridge.ts` exports the single `bridge` object — the entire API the UI/renderer may call, namespaced (`bridge.game`, `.units`, `.cities`, …). Commands are promise-based RPC over `postMessage`; commands containing `.get` are memoized, any mutating command clears the cache.
+- The worker (`core/core.worker.ts`, `HANDLERS` map) executes commands on the `Game` singleton, then flushes the `Collector` (`core/serialization/collector.ts`) — a change buffer of dirty tiles/units/cities — back as channeled change events plus a `nextTask` hint.
+- Live `*Core` objects never cross the boundary: `core/serialization/channel.ts` converts them to flat `*Channeled` DTOs (types in `shared/`). Full save/load is `core/serialization/dump.ts`.
+- On the main side, changes fan out to RxJS observables (`makeObservable("tiles.updated")` etc.) consumed via `useObservable`/`useSubscription` in React and direct subscriptions in the renderer.
+
+### Key entry points
+
+- Game core: `core/game.ts` (`Game`: map, players, unitsManager, citiesManager, turn). Domain classes use a `*Core` suffix (`TileCore`, `UnitCore`, `CityCore`, `PlayerCore`).
+- Turn loop: `Game.nextPlayer()` / `nextTurn()`; AI players auto-play, human players stop the loop; `getNextTask` prompts pending units/cities/tech, driven by `ui/nextTurn.ts`.
+- AI: `ai/ai-player.ts` (`AIPlayer`) with `AISystem` subclasses (military, production, settling, …) executing `AiTask`s from `ai/tasks/`.
+- Renderer: `renderer/renderer.ts` (`GameRenderer`) with per-concern drawers; UI boot: `ui/main.tsx`.
+- UI-thread reactive state: RxJS services (`ui/mapUi.ts`, `ui/nextTurn.ts`); Zustand only for ephemeral UI state (`ui/uiState.ts`, city view, game menu). Game state itself lives only in the worker.
+
+### Game data
+
+JSON content in `src/data/*.json` (buildings, units, techs, …), validated at lint time against generated schemas in `src/data/schemas/` (from `Json*` types in `core/data/jsonTypes.ts` via `build:schemas`). Loaded in the worker by `core/data/dataManager.ts` (`dataManager`), which resolves cross-entity references before `game.new`/`game.load`.
+
+## Code style
+
+- Strict TypeScript; path alias `@/` for imports (e.g. `import { Game } from "@/core/game"`)
+- React functional components with hooks; Tailwind for CSS
 - File naming: lowercase-hyphen for utilities, PascalCase for components
-- CSS: Use tailwind
-- Prefer async/await over raw promises
-- Create tests for core game logic in .spec.ts files
-- Always use curly braces, even for single line expressions
-- Ignore backward compatibility completely
-- For core, try to extract game logic into separate classes and files
-- Avoid extensive comments in the code. Comment only non-trivial implementation.
+- Prefer async/await; always use curly braces; prefer early exit over nested ifs
 - Extract magic numbers to constants at the top of the file
-- Prefer early exit over wrapping code blocks in if statement.
+- Extract core game logic into separate classes/files
+- Comment only non-trivial implementation
+- Ignore backward compatibility completely
+- Tests for core game logic in colocated `.spec.ts` files (helpers in `core/tests/`)
 
-## Docs
+## Requirement docs
 
-- some modules have a corresponding .md file with requirements. Make sure the implementation follows the requirements.
-- do not invent requirements that aren't explicitly stated
-- if asked for a requirement change, update also the documentation.
+Some modules have a colocated `.md` requirements file (currently `src/ai/ai-military.md`, `src/ai/ai-settling.md`). The implementation must follow these; do not invent requirements that aren't stated; if asked for a requirement change, update the doc too.
+
+---
+
+# Rust rewrite (`rust/`)
+
+Cargo workspace (edition 2024, Bevy 0.19). Run from `rust/`.
+
+## Commands
+
+- Run the game: `cargo run -p game` (env vars: `CIVES_SEED` for a fixed seed; `CIVES_SCREENSHOT=out.png` captures a screenshot and exits, with `CIVES_SCREENSHOT_AT`/`CIVES_SCREENSHOT_B` timing controls — the visual-inspection path for rendering work). Requires a built React bundle: `npm run build` in `rust/ui/react/` (once, or `npm run watch` during UI work — hot reloads).
+- Tests: `cargo test` (currently only `map_generation/tests/invariants.rs`); single crate: `cargo test -p map_generation`
+- ASCII map preview: `cargo run -p map_generation --example preview -- [width] [height] [seed]`
+- React bindings: after changing any `#[react_message]`/`#[react_event]`/`#[react_request]` type, run `npm run bevy:generate` in `rust/ui/react/` to regenerate `src/bevy.ts` (wraps `cargo run -p game -- --export-bindings`), then `npm run typecheck`.
+
+## Crates
+
+- `data` — shared vocabulary: map/tile/river types (serde, no Bevy). Odd-r offset coords, pointy-top hexes, x-major indexing (`index = x * height + y`). Intended to also hold unit/building/tech definitions later (not yet ported from `src/data/*.json`).
+- `map_generation` — deterministic (seeded `rand_pcg`) terrain/climate/rivers generation. Ported and tested.
+- `rendering` — Bevy 2D map rendering: custom `Material2d` WGSL shaders (embedded via `embedded_asset!`), per-tile data texture, decor sprites, rivers, camera. Textures live in `game/assets/`. Public editing/interaction API: `MapEdited` message (fire after mutating `WorldMap` — refreshes the terrain texture and, debounced, respawns decors), `HoveredTile` (picking), `HighlightedTiles` (shader-tinted overlay via the data texture's b channel), `WorldPointerBlocked` (gates camera pan/zoom), `WorldInputSet`.
+- `sim` — **stub**. Planned: deterministic simulation core, "commands in, game events out", Bevy-free by design.
+- `ai` — **stub**. Planned: bots acting against `sim` as regular clients.
+- `ui` — bevy-react bridge (local path dep at `/home/tul/Projects/bevy-react`) + the map editor. `GameUiPlugin` loads the React bundle from `ui/react/dist/`; typed channels live in `ui/src/editor/messages.rs` (`#[react_message]`/`#[react_event]` with ts-rs-generated TS bindings in `ui/react/src/bevy.ts`); editor systems (brush paint, tile select, highlight, pointer-capture sync) in `ui/src/editor/systems.rs`. The React app (`ui/react/`) mirrors the TS editor's Tile/Tiles-painter tabs. Editor is always on; left click paints/selects, right/middle drag pans. `ui/react/build.mjs` deliberately builds the vendor bundle itself with package aliases — the `file:`-linked bevy-react workspace has its own react copy that would otherwise get double-bundled.
+- `persistence` — **stub**. Planned: save/load DTOs for `sim` state.
+- `game` — the binary; assembles Bevy plugins and handles `--export-bindings`. Currently: generate map → insert as `rendering::WorldMap` resource → render + editor UI. No turns, units, or cities yet.
+
+## Conventions
+
+- Sim state is plain structs, not ECS: `MapData` is a value stored in a single Bevy `Resource`; rendering derives ECS entities (sprites/meshes) from it rather than modeling tiles as entities. Keep `sim` Bevy-free.
+- Each crate's `lib.rs` is a thin re-export hub (`mod x; pub use x::*;`); every file starts with a `//!` doc comment stating its role.
+- Hex geometry helpers: `rendering/src/layout.rs` (world↔axial conversions); direction/neighbor math in `data` (`TileDirection`, `CornerId`).
+- Keep generation and sim deterministic — seeded RNG only, invariant tests in `map_generation/tests/` guard this.

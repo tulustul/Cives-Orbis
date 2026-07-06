@@ -2454,6 +2454,7 @@ version = "0.1.0"
 dependencies = [
  "serde",
  "serde_json",
+ "ts-rs",
 ]
 
 [[package]]
@@ -6029,7 +6030,11 @@ version = "0.1.0"
 dependencies = [
  "bevy",
  "bevy-react",
+ "data",
+ "rendering",
+ "serde",
  "sim",
+ "ts-rs",
 ]
 
 [[package]]

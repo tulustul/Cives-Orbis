@@ -98,4 +98,78 @@ impl MapData {
         let (width, height) = (self.width, self.height);
         (0..width).flat_map(move |x| (0..height).map(move |y| (x, y)))
     }
+
+    /// All tiles within `range` hex steps of (x, y), including the tile itself,
+    /// clipped to the map bounds.
+    pub fn tiles_in_range(&self, x: u32, y: u32, range: u32) -> Vec<(u32, u32)> {
+        let range = range as i32;
+        let (cx, cy) = (x as i32, y as i32);
+        // Odd-r offset -> axial.
+        let cq = cx - (cy - (cy & 1)) / 2;
+        let cr = cy;
+        let mut tiles = Vec::new();
+        for dq in -range..=range {
+            for dr in (-range).max(-dq - range)..=range.min(-dq + range) {
+                let (q, r) = (cq + dq, cr + dr);
+                // Axial -> odd-r offset.
+                let (tx, ty) = (q + (r - (r & 1)) / 2, r);
+                if tx >= 0 && ty >= 0 && (tx as u32) < self.width && (ty as u32) < self.height {
+                    tiles.push((tx as u32, ty as u32));
+                }
+            }
+        }
+        tiles
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::collections::HashSet;
+
+    fn as_set(tiles: Vec<(u32, u32)>) -> HashSet<(u32, u32)> {
+        let set: HashSet<_> = tiles.iter().copied().collect();
+        assert_eq!(set.len(), tiles.len(), "duplicate tiles in range");
+        set
+    }
+
+    #[test]
+    fn range_zero_is_the_tile_itself() {
+        let map = MapData::new(10, 10);
+        assert_eq!(map.tiles_in_range(4, 5, 0), vec![(4, 5)]);
+    }
+
+    #[test]
+    fn range_one_matches_neighbours_for_both_row_parities() {
+        let map = MapData::new(10, 10);
+        for center in [(4, 4), (4, 5)] {
+            let mut expected: HashSet<_> = map.neighbours(center.0, center.1).collect();
+            expected.insert(center);
+            assert_eq!(
+                as_set(map.tiles_in_range(center.0, center.1, 1)),
+                expected,
+                "center {center:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn interior_count_is_hex_number() {
+        let map = MapData::new(30, 30);
+        for range in 0..4u32 {
+            let count = map.tiles_in_range(15, 15, range).len() as u32;
+            assert_eq!(count, 1 + 3 * range * (range + 1), "range {range}");
+        }
+    }
+
+    #[test]
+    fn range_is_clipped_at_map_edges() {
+        let map = MapData::new(10, 10);
+        let tiles = as_set(map.tiles_in_range(0, 0, 2));
+        assert!(tiles.len() < 19);
+        assert!(tiles.contains(&(0, 0)));
+        for &(x, y) in &tiles {
+            assert!(x < map.width && y < map.height);
+        }
+    }
 }

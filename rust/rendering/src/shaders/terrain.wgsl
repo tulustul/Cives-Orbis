@@ -136,6 +136,21 @@ fn load_tile(axial: vec2<i32>) -> vec2<u32> {
     return vec2<u32>(texel.r, texel.g);
 }
 
+// Editor highlight flag (b channel), read at the unwarped hex so the
+// highlighted footprint has crisp hex boundaries.
+const HIGHLIGHT_COLOR: vec3<f32> = vec3<f32>(1.0, 0.95, 0.5);
+const HIGHLIGHT_MIX: f32 = 0.3;
+
+fn load_highlight(axial: vec2<i32>) -> u32 {
+    let col = clamp(
+        axial.x + (axial.y - (axial.y & 1)) / 2,
+        0,
+        i32(params.map_size.x) - 1,
+    );
+    let row = clamp(axial.y, 0, i32(params.map_size.y) - 1);
+    return textureLoad(tile_data, vec2<i32>(col, row), 0).b;
+}
+
 @fragment
 fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
     let world = in.world_position.xy;
@@ -246,6 +261,10 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
             + 0.35 * value_noise(world * FOAM_NOISE_FREQ * 7.0);
         foam *= smoothstep(0.2, 0.75, gate);
         color = mix(color, FOAM_COLOR, foam * FOAM_STRENGTH);
+    }
+
+    if load_highlight(axial_round(world_to_axial(world))) != 0u {
+        color = mix(color, HIGHLIGHT_COLOR, HIGHLIGHT_MIX);
     }
 
     return vec4<f32>(color, 1.0);
