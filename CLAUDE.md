@@ -82,7 +82,7 @@ Cargo workspace (edition 2024, Bevy 0.19). Run from `rust/`.
 
 - `data` — shared vocabulary: map/tile/river types (serde, no Bevy). Odd-r offset coords, pointy-top hexes, x-major indexing (`index = x * height + y`). Intended to also hold unit/building/tech definitions later (not yet ported from `src/data/*.json`).
 - `map_generation` — deterministic (seeded `rand_pcg`) terrain/climate/rivers generation. Ported and tested.
-- `rendering` — Bevy 2D map rendering: custom `Material2d` WGSL shaders (embedded via `embedded_asset!`), per-tile data texture, decor sprites, rivers, camera. Textures are KTX2 generated into `game/assets/` (see Textures under Commands). Public editing/interaction API: `MapEdited` message (fire after mutating `WorldMap` — refreshes the terrain texture and, debounced, respawns decors), `HoveredTile` (picking), `HighlightedTiles` (shader-tinted overlay via the data texture's b channel), `WorldPointerBlocked` (gates camera pan/zoom), `WorldInputSet`.
+- `rendering` — Bevy 2D map rendering: custom `Material2d` WGSL shaders (embedded via `embedded_asset!`), per-tile data texture, rivers, camera. Textures are KTX2 generated into `game/assets/` (see Textures under Commands). Static map sprites (decors today; cities/units/improvements later) go through the `QuadStore` (`quads/`): a stable-id CRUD store of world-space quads, baked into one alpha-blended array-texture mesh per 8×8-tile chunk (quads are not entities; ~145k sprites → ~400 entities). Producers insert/update/remove quads in `QuadProducersSet`; dirty chunks rebake the same frame, so per-frame `update()` of moving quads is cheap and y-sorts correctly against baked content. Decor placement (`decors/`) is the first producer — on edits it recomputes trees only for the affected chunks (mountains globally, their ridges are non-local) and diffs per chunk. Public editing/interaction API: `MapEdited` message carrying the edited tile coords (fire after mutating `WorldMap` — refreshes the terrain texture and rebuilds the touched decor chunks the same frame), `HoveredTile` (picking), `HighlightedTiles` (shader-tinted overlay via the data texture's b channel), `WorldPointerBlocked` (gates camera pan/zoom), `WorldInputSet`.
 - `sim` — **stub**. Planned: deterministic simulation core, "commands in, game events out", Bevy-free by design.
 - `ai` — **stub**. Planned: bots acting against `sim` as regular clients.
 - `ui` — bevy-react bridge (local path dep at `/home/tul/Projects/bevy-react`) + the map editor. `GameUiPlugin` loads the React bundle from `ui/react/dist/`; typed channels live in `ui/src/editor/messages.rs` (`#[react_message]`/`#[react_event]` with ts-rs-generated TS bindings in `ui/react/src/bevy.ts`); editor systems (brush paint, tile select, highlight, pointer-capture sync) in `ui/src/editor/systems.rs`. The React app (`ui/react/`) mirrors the TS editor's Tile/Tiles-painter tabs. Editor is always on; left click paints/selects, right/middle drag pans. `ui/react/build.mjs` deliberately builds the vendor bundle itself with package aliases — the `file:`-linked bevy-react workspace has its own react copy that would otherwise get double-bundled.
@@ -95,3 +95,10 @@ Cargo workspace (edition 2024, Bevy 0.19). Run from `rust/`.
 - Each crate's `lib.rs` is a thin re-export hub (`mod x; pub use x::*;`); every file starts with a `//!` doc comment stating its role.
 - Hex geometry helpers: `rendering/src/layout.rs` (world↔axial conversions); direction/neighbor math in `data` (`TileDirection`, `CornerId`).
 - Keep generation and sim deterministic — seeded RNG only, invariant tests in `map_generation/tests/` guard this.
+
+
+## Notes for agents
+
+- Don't create new git branches or commits. The user is responsible for working with git. You are allowed to execute git diff and other non-mutating commands.
+- If you find any linting issue, try to fix it immidiately.
+- If you find any broken unit test, ask user if a fix for it is needed.

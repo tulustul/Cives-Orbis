@@ -1,8 +1,12 @@
+//! Deterministic decor placement: mountain ridge/filler peaks and the forest
+//! tree grid. Pure math — placement is seeded per mountain component / tree
+//! grid cell, so recomputing after an edit yields identical instances for
+//! unchanged tiles.
+
 use std::collections::{HashMap, HashSet};
 use std::hash::{DefaultHasher, Hash, Hasher};
 
 use bevy::prelude::*;
-use bevy::sprite::Anchor;
 use data::{Climate, LandForm, MapData, SeaLevel};
 use rand::{Rng, SeedableRng};
 use rand_pcg::Pcg64Mcg;
@@ -10,19 +14,13 @@ use rand_pcg::Pcg64Mcg;
 use crate::layout::{
     HEX_SIZE, corner_position, map_bounds, shore_distance, tile_blend, tile_center, world_to_tile,
 };
+use crate::quads::DecorLayer;
 use crate::rivers::corner_jitter;
-use crate::{MapEdited, WorldMap};
 
-const DECOR_Z_BASE: f32 = 10.0;
-const Y_SORT_FACTOR: f32 = 1e-4;
-
-const MOUNTAIN_TEXTURE: &str = "textures/decors/mountain.ktx2";
-const TREE_TEMPERATE_TEXTURE: &str = "textures/decors/tree-temperate-1.ktx2";
-const TREE_TROPICAL_TEXTURE: &str = "textures/decors/tree-tropical-4.ktx2";
-// Display proportions of the original art; the ktx2s are stretched to
-// power-of-two and rendered through custom_size, so these still apply.
-const MOUNTAIN_ASPECT: f32 = 195.0 / 256.0;
-const TREE_ASPECT: f32 = 212.0 / 226.0;
+// Display proportions of the original art; the ktx2 layers are stretched to
+// power-of-two and rendered through the quad size, so these still apply.
+pub(crate) const MOUNTAIN_ASPECT: f32 = 195.0 / 256.0;
+pub(crate) const TREE_ASPECT: f32 = 212.0 / 226.0;
 
 const RIDGE_SPRITE_WIDTH: f32 = 1.5 * HEX_SIZE;
 const RIDGE_SPRITE_SPACING: f32 = 0.5 * HEX_SIZE;
@@ -44,60 +42,13 @@ const TREE_COAST_MARGIN: f32 = 0.5;
 const TREE_RIVER_MARGIN: f32 = 60.0;
 const SEGMENT_GRID_CELL: f32 = 256.0;
 
-/// After the last map edit, decors wait this long before respawning, so a
-/// drag-paint stroke triggers one rebuild instead of one per stamp.
-const RESPAWN_DEBOUNCE_SECS: f32 = 0.25;
-
-/// Marks every decor sprite so edits can despawn and rebuild them all.
-#[derive(Component)]
-pub struct Decor;
-
-#[derive(Resource, Default)]
-pub struct DecorsDirty {
-    dirty: bool,
-    last_edit_secs: f32,
-}
-
-fn decor_z(base_y: f32) -> f32 {
-    DECOR_Z_BASE - base_y * Y_SORT_FACTOR
-}
-
-pub fn spawn_decors(mut commands: Commands, map: Res<WorldMap>, asset_server: Res<AssetServer>) {
-    spawn_all(&mut commands, &map.0, &asset_server);
-}
-
-fn spawn_all(commands: &mut Commands, map: &MapData, asset_server: &AssetServer) {
-    let mountain = asset_server.load(MOUNTAIN_TEXTURE);
-    let tree_temperate = asset_server.load(TREE_TEMPERATE_TEXTURE);
-    let tree_tropical = asset_server.load(TREE_TROPICAL_TEXTURE);
-    spawn_mountains(commands, map, &mountain);
-    spawn_forests(commands, map, &tree_temperate, &tree_tropical);
-}
-
-/// Debounced full decor rebuild after map edits. Placement is deterministic
-/// (seeded per component / grid cell), so unchanged tiles get identical decors.
-pub fn respawn_decors_on_edit(
-    mut commands: Commands,
-    mut edits: MessageReader<MapEdited>,
-    mut state: ResMut<DecorsDirty>,
-    time: Res<Time>,
-    decors: Query<Entity, With<Decor>>,
-    map: Res<WorldMap>,
-    asset_server: Res<AssetServer>,
-) {
-    if !edits.is_empty() {
-        edits.clear();
-        state.dirty = true;
-        state.last_edit_secs = time.elapsed_secs();
-    }
-    if !state.dirty || time.elapsed_secs() - state.last_edit_secs < RESPAWN_DEBOUNCE_SECS {
-        return;
-    }
-    state.dirty = false;
-    for entity in &decors {
-        commands.entity(entity).despawn();
-    }
-    spawn_all(&mut commands, &map.0, &asset_server);
+/// One placed decor: a bottom-anchored quad of `width` world units whose
+/// height follows the layer's art aspect.
+pub(crate) struct DecorInstance {
+    pub base: Vec2,
+    pub width: f32,
+    pub layer: DecorLayer,
+    pub flip_x: bool,
 }
 
 fn seeded_rng(key: impl Hash) -> Pcg64Mcg {
@@ -106,28 +57,7 @@ fn seeded_rng(key: impl Hash) -> Pcg64Mcg {
     Pcg64Mcg::seed_from_u64(hasher.finish())
 }
 
-fn spawn_sprite(
-    commands: &mut Commands,
-    image: &Handle<Image>,
-    base: Vec2,
-    width: f32,
-    aspect: f32,
-    flip_x: bool,
-) {
-    commands.spawn((
-        Decor,
-        Sprite {
-            image: image.clone(),
-            custom_size: Some(Vec2::new(width, width * aspect)),
-            flip_x,
-            ..default()
-        },
-        Anchor::BOTTOM_CENTER,
-        Transform::from_translation(base.extend(decor_z(base.y))),
-    ));
-}
-
-fn spawn_mountains(commands: &mut Commands, map: &MapData, image: &Handle<Image>) {
+pub(crate) fn collect_mountains(map: &MapData, instances: &mut Vec<DecorInstance>) {
     for component in mountain_components(map) {
         let mut rng = seeded_rng(component[0]);
         let ridge = smooth_polyline(&longest_tree_path(&component), CHAIKIN_ITERATIONS);
@@ -138,7 +68,12 @@ fn spawn_mountains(commands: &mut Commands, map: &MapData, image: &Handle<Image>
                 rng.random_range(-RIDGE_JITTER..=RIDGE_JITTER),
             );
             let width = RIDGE_SPRITE_WIDTH * size_variation(&mut rng);
-            spawn_sprite(commands, image, point + jitter, width, MOUNTAIN_ASPECT, rng.random());
+            instances.push(DecorInstance {
+                base: point + jitter,
+                width,
+                layer: DecorLayer::Mountain,
+                flip_x: rng.random(),
+            });
         }
 
         for &(x, y) in &component {
@@ -148,7 +83,12 @@ fn spawn_mountains(commands: &mut Commands, map: &MapData, image: &Handle<Image>
             );
             let width = FILLER_SPRITE_WIDTH * size_variation(&mut rng);
             let base = tile_center(x, y) + jitter;
-            spawn_sprite(commands, image, base, width, MOUNTAIN_ASPECT, rng.random());
+            instances.push(DecorInstance {
+                base,
+                width,
+                layer: DecorLayer::Mountain,
+                flip_x: rng.random(),
+            });
         }
     }
 }
@@ -187,10 +127,7 @@ fn mountain_components(map: &MapData) -> Vec<Vec<(u32, u32)>> {
 /// Longest path through the component's minimum spanning tree — the ridge
 /// line the peaks follow.
 fn longest_tree_path(component: &[(u32, u32)]) -> Vec<Vec2> {
-    let centers: Vec<Vec2> = component
-        .iter()
-        .map(|&(x, y)| tile_center(x, y))
-        .collect();
+    let centers: Vec<Vec2> = component.iter().map(|&(x, y)| tile_center(x, y)).collect();
     if centers.len() == 1 {
         return centers;
     }
@@ -340,7 +277,7 @@ fn segment_distance_squared(point: Vec2, a: Vec2, b: Vec2) -> f32 {
     point.distance_squared(a + ab * t)
 }
 
-fn build_river_corridors(map: &MapData) -> SegmentGrid {
+pub(crate) fn build_river_corridors(map: &MapData) -> SegmentGrid {
     let mut grid = SegmentGrid::new(SEGMENT_GRID_CELL, TREE_RIVER_MARGIN);
     for river in &map.rivers.rivers {
         let points: Vec<Vec2> = river
@@ -363,62 +300,100 @@ fn is_forest(map: &MapData, x: i32, y: i32) -> bool {
     tile.forest && tile.sea_level == SeaLevel::None && tile.land_form != LandForm::Mountains
 }
 
-/// Trees come from a world-anchored jittered grid; each candidate spawns with
-/// probability equal to the barycentric interpolation of "forestness" between
-/// the three surrounding tile centers, so density ramps linearly across tile
-/// boundaries instead of cutting off at hex edges.
-fn spawn_forests(
-    commands: &mut Commands,
-    map: &MapData,
-    temperate: &Handle<Image>,
-    tropical: &Handle<Image>,
-) {
-    let rivers = build_river_corridors(map);
+/// The map's tree-grid cell range as `(min_gx, max_gx, min_gy, max_gy)`,
+/// inclusive.
+fn tree_cell_range(map: &MapData) -> (i32, i32, i32, i32) {
     let bounds = map_bounds(map);
-    let min_gx = (bounds.min.x / TREE_GRID_SPACING).floor() as i32;
-    let max_gx = (bounds.max.x / TREE_GRID_SPACING).ceil() as i32;
-    let min_gy = (bounds.min.y / TREE_GRID_SPACING).floor() as i32;
-    let max_gy = (bounds.max.y / TREE_GRID_SPACING).ceil() as i32;
+    (
+        (bounds.min.x / TREE_GRID_SPACING).floor() as i32,
+        (bounds.max.x / TREE_GRID_SPACING).ceil() as i32,
+        (bounds.min.y / TREE_GRID_SPACING).floor() as i32,
+        (bounds.max.y / TREE_GRID_SPACING).ceil() as i32,
+    )
+}
 
+/// The tree candidate of one grid cell. Each candidate spawns with probability
+/// equal to the barycentric interpolation of "forestness" between the three
+/// surrounding tile centers, so density ramps linearly across tile boundaries
+/// instead of cutting off at hex edges.
+fn tree_at_cell(map: &MapData, rivers: &SegmentGrid, gx: i32, gy: i32) -> Option<DecorInstance> {
+    let mut rng = seeded_rng(("tree", gx, gy));
+    let jitter = Vec2::new(
+        rng.random_range(-TREE_GRID_JITTER..=TREE_GRID_JITTER),
+        rng.random_range(-TREE_GRID_JITTER..=TREE_GRID_JITTER),
+    ) * TREE_GRID_SPACING;
+    let point = Vec2::new(gx as f32, gy as f32) * TREE_GRID_SPACING + jitter;
+
+    let (x, y) = world_to_tile(map, point)?;
+    let tile = map.get(x, y);
+    if tile.sea_level != SeaLevel::None || tile.land_form == LandForm::Mountains {
+        return None;
+    }
+    let forestness: f32 = tile_blend(point)
+        .into_iter()
+        .map(
+            |((tx, ty), weight)| {
+                if is_forest(map, tx, ty) { weight } else { 0.0 }
+            },
+        )
+        .sum();
+    if rng.random::<f32>() >= forestness {
+        return None;
+    }
+    if shore_distance(map, point) < TREE_COAST_MARGIN {
+        return None;
+    }
+    if rivers.is_within_reach(point) {
+        return None;
+    }
+
+    let layer = if tile.climate == Climate::Tropical {
+        DecorLayer::TreeTropical
+    } else {
+        DecorLayer::TreeTemperate
+    };
+    let width = TREE_WIDTH * size_variation(&mut rng);
+    Some(DecorInstance {
+        base: point,
+        width,
+        layer,
+        flip_x: rng.random(),
+    })
+}
+
+/// Trees of the world-anchored jittered grid over the whole map.
+pub(crate) fn collect_forests(
+    map: &MapData,
+    rivers: &SegmentGrid,
+    instances: &mut Vec<DecorInstance>,
+) {
+    let (min_gx, max_gx, min_gy, max_gy) = tree_cell_range(map);
     for gy in min_gy..=max_gy {
         for gx in min_gx..=max_gx {
-            let mut rng = seeded_rng(("tree", gx, gy));
-            let jitter = Vec2::new(
-                rng.random_range(-TREE_GRID_JITTER..=TREE_GRID_JITTER),
-                rng.random_range(-TREE_GRID_JITTER..=TREE_GRID_JITTER),
-            ) * TREE_GRID_SPACING;
-            let point = Vec2::new(gx as f32, gy as f32) * TREE_GRID_SPACING + jitter;
+            instances.extend(tree_at_cell(map, rivers, gx, gy));
+        }
+    }
+}
 
-            let Some((x, y)) = world_to_tile(map, point) else {
-                continue;
-            };
-            let tile = map.get(x, y);
-            if tile.sea_level != SeaLevel::None || tile.land_form == LandForm::Mountains {
-                continue;
-            }
-            let forestness: f32 = tile_blend(point)
-                .into_iter()
-                .map(|((tx, ty), weight)| {
-                    if is_forest(map, tx, ty) { weight } else { 0.0 }
-                })
-                .sum();
-            if rng.random::<f32>() >= forestness {
-                continue;
-            }
-            if shore_distance(map, point) < TREE_COAST_MARGIN {
-                continue;
-            }
-            if rivers.is_within_reach(point) {
-                continue;
-            }
-
-            let image = if tile.climate == Climate::Tropical {
-                tropical
-            } else {
-                temperate
-            };
-            let width = TREE_WIDTH * size_variation(&mut rng);
-            spawn_sprite(commands, image, point, width, TREE_ASPECT, rng.random());
+/// Trees whose candidate point can lie inside `rect`: scans the grid cells of
+/// `rect` expanded by the maximum jitter, clamped to the map's global cell
+/// range so the result is exactly `collect_forests` restricted to that cell
+/// window, in the same iteration order.
+pub(crate) fn collect_trees_in_rect(
+    map: &MapData,
+    rivers: &SegmentGrid,
+    rect: Rect,
+    instances: &mut Vec<DecorInstance>,
+) {
+    let margin = TREE_GRID_JITTER * TREE_GRID_SPACING;
+    let (gmin_x, gmax_x, gmin_y, gmax_y) = tree_cell_range(map);
+    let min_gx = (((rect.min.x - margin) / TREE_GRID_SPACING).floor() as i32).max(gmin_x);
+    let max_gx = (((rect.max.x + margin) / TREE_GRID_SPACING).ceil() as i32).min(gmax_x);
+    let min_gy = (((rect.min.y - margin) / TREE_GRID_SPACING).floor() as i32).max(gmin_y);
+    let max_gy = (((rect.max.y + margin) / TREE_GRID_SPACING).ceil() as i32).min(gmax_y);
+    for gy in min_gy..=max_gy {
+        for gx in min_gx..=max_gx {
+            instances.extend(tree_at_cell(map, rivers, gx, gy));
         }
     }
 }

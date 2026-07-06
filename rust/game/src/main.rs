@@ -1,5 +1,6 @@
 //! The playable game: glues sim, rendering, ui and ai into a Bevy app.
 
+use bevy::camera::visibility::ViewVisibility;
 use bevy::dev_tools::diagnostics_overlay::{
     DiagnosticsOverlay, DiagnosticsOverlayItem, DiagnosticsOverlayPlane, DiagnosticsOverlayPlugin,
     DiagnosticsOverlayStatistic,
@@ -9,7 +10,6 @@ use bevy::diagnostic::{
     FrameTimeDiagnosticsPlugin, RegisterDiagnostic, SystemInformationDiagnosticsPlugin,
 };
 use bevy::prelude::*;
-use bevy::camera::visibility::ViewVisibility;
 use bevy::render::diagnostic::RenderDiagnosticsPlugin;
 use bevy::render::view::window::screenshot::{Screenshot, save_to_disk};
 use map_generation::{GeneratorOptions, generate_map};
@@ -39,12 +39,16 @@ fn main() {
     let map = generate_map(&GeneratorOptions {
         seed,
         width: 200,
-        height:120,
+        height: 120,
         ..Default::default()
     });
     let mut window = Window::default();
     if std::env::var("CIVES_SCREENSHOT").is_ok() {
         window.resolution = (1600, 900).into();
+    }
+    // Uncapped frame rate, for measuring real frame cost.
+    if std::env::var("CIVES_NO_VSYNC").is_ok() {
+        window.present_mode = bevy::window::PresentMode::AutoNoVsync;
     }
     App::new()
         .add_plugins(DefaultPlugins.set(WindowPlugin {
@@ -119,7 +123,10 @@ fn spawn_diagnostics_overlays(mut commands: Commands) {
 }
 
 fn measure_visible_entities(mut diagnostics: Diagnostics, visibles: Query<&ViewVisibility>) {
-    let count = visibles.iter().filter(|visibility| visibility.get()).count();
+    let count = visibles
+        .iter()
+        .filter(|visibility| visibility.get())
+        .count();
     diagnostics.add_measurement(&VISIBLE_ENTITIES, || count as f64);
 }
 

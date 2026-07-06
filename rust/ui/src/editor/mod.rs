@@ -8,7 +8,7 @@ pub use systems::*;
 
 use bevy::prelude::*;
 use bevy_react::{PointerCaptureSet, ReactAppExt};
-use rendering::WorldInputSet;
+use rendering::{QuadProducersSet, WorldInputSet};
 
 /// Channel registration, shared between the live app and bindings export.
 pub fn register_bindings(app: &mut App) {
@@ -26,9 +26,12 @@ pub fn add_editor_systems(app: &mut App) {
             sync_pointer_block
                 .after(PointerCaptureSet)
                 .before(WorldInputSet),
+            // Before QuadProducersSet so a paint stroke's decor refresh and
+            // rebake land in the same frame.
             (update_highlight, paint, select)
                 .chain()
-                .after(WorldInputSet),
+                .after(WorldInputSet)
+                .before(QuadProducersSet),
         ),
     );
 }

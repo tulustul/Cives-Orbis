@@ -47,6 +47,14 @@ TERRAIN_LAYERS = [
     "beach",
 ]
 
+# Layer order of the decors array texture. Must match DecorLayer in
+# rendering/src/quads/material.rs.
+DECOR_LAYERS = [
+    "mountain",
+    "tree-temperate-1",
+    "tree-tropical-4",
+]
+
 
 def png_size(path: Path) -> tuple[int, int]:
     with path.open("rb") as file:
@@ -92,6 +100,7 @@ def convert(sources: list[Path], target: Path, extra_args: list[str]) -> bool:
 
 def targets() -> list[tuple[list[Path], Path, list[str]]]:
     terrain_dir = SRC_DIR / "terrain"
+    decors_dir = SRC_DIR / "decors"
     jobs = [
         (
             [terrain_dir / f"{name}.png" for name in TERRAIN_LAYERS],
@@ -100,10 +109,15 @@ def targets() -> list[tuple[list[Path], Path, list[str]]]:
             # RGBA (what the shader samples anyway).
             ["--layers", str(len(TERRAIN_LAYERS)), "--target_type", "RGBA"],
         ),
+        (
+            [decors_dir / f"{name}.png" for name in DECOR_LAYERS],
+            DST_DIR / "decors" / "array.ktx2",
+            ["--layers", str(len(DECOR_LAYERS)), "--target_type", "RGBA"],
+        ),
         ([terrain_dir / "water.png"], DST_DIR / "terrain" / "water.ktx2", []),
     ]
     for source in sorted(SRC_DIR.rglob("*.png")):
-        if source.is_relative_to(terrain_dir):
+        if source.is_relative_to(terrain_dir) or source.is_relative_to(decors_dir):
             continue
         target = DST_DIR / source.relative_to(SRC_DIR).with_suffix(".ktx2")
         jobs.append(([source], target, []))

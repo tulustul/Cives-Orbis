@@ -5,6 +5,7 @@ mod camera;
 mod decors;
 mod layout;
 mod picking;
+mod quads;
 mod rivers;
 mod terrain;
 
@@ -16,14 +17,18 @@ use bevy::sprite_render::Material2dPlugin;
 use data::MapData;
 
 pub use layout::*;
+pub use quads::{DecorLayer, QuadId, QuadProducersSet, QuadStore, StaticQuad};
 
 #[derive(Resource)]
 pub struct WorldMap(pub MapData);
 
-/// Fired after mutating `WorldMap` tiles. Rendering refreshes the terrain
-/// texture on the next frame and decor sprites shortly after (debounced).
+/// Fired after mutating `WorldMap` tiles, carrying the edited tile coords.
+/// Rendering refreshes the terrain texture and rebuilds the decor chunks the
+/// edit touches, all in the same frame.
 #[derive(Message)]
-pub struct MapEdited;
+pub struct MapEdited {
+    pub tiles: Vec<(u32, u32)>,
+}
 
 /// The map tile currently under the cursor, if any. Updated by picking in
 /// [`WorldInputSet`].
@@ -50,22 +55,24 @@ impl Plugin for MapRenderingPlugin {
     fn build(&self, app: &mut App) {
         embedded_asset!(app, "shaders/terrain.wgsl");
         embedded_asset!(app, "shaders/river.wgsl");
+        embedded_asset!(app, "shaders/quads.wgsl");
         app.add_plugins((
             Material2dPlugin::<terrain::TerrainMaterial>::default(),
             Material2dPlugin::<rivers::RiverMaterial>::default(),
+            Material2dPlugin::<quads::QuadsMaterial>::default(),
         ));
         app.add_message::<MapEdited>();
         app.init_resource::<HoveredTile>();
         app.init_resource::<HighlightedTiles>();
         app.init_resource::<WorldPointerBlocked>();
-        app.init_resource::<decors::DecorsDirty>();
+        app.init_resource::<decors::DecorQuads>();
         app.add_systems(
             Startup,
             (
                 camera::setup,
                 terrain::load_terrain_textures,
                 rivers::spawn_rivers,
-                decors::spawn_decors,
+                (quads::setup, decors::spawn_decors).chain(),
             ),
         );
         app.add_systems(
@@ -76,14 +83,17 @@ impl Plugin for MapRenderingPlugin {
             Update,
             (camera::pan_mouse, camera::zoom, picking::pick_hovered_tile).in_set(WorldInputSet),
         );
+        app.configure_sets(Update, QuadProducersSet.after(WorldInputSet));
+        app.add_systems(
+            Update,
+            (terrain::refresh_on_map_edited, terrain::apply_highlight).after(WorldInputSet),
+        );
         app.add_systems(
             Update,
             (
-                terrain::refresh_on_map_edited,
-                terrain::apply_highlight,
-                decors::respawn_decors_on_edit,
-            )
-                .after(WorldInputSet),
+                decors::refresh_decors_on_edit.in_set(QuadProducersSet),
+                quads::rebake_dirty_chunks.after(QuadProducersSet),
+            ),
         );
     }
 }

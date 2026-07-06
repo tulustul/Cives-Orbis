@@ -72,7 +72,10 @@ pub fn update_highlight(
     {
         match state.mode {
             EditorMode::Paint => {
-                next.extend(map.0.tiles_in_range(x, y, state.brush.size.saturating_sub(1)));
+                next.extend(
+                    map.0
+                        .tiles_in_range(x, y, state.brush.size.saturating_sub(1)),
+                );
             }
             EditorMode::Tile => {
                 next.insert((x, y));
@@ -101,8 +104,7 @@ pub fn paint(
     mut last_stamp: Local<Option<(u32, u32)>>,
 ) {
     // just_pressed also covers a press+release arriving within a single frame.
-    let painting =
-        buttons.pressed(MouseButton::Left) || buttons.just_pressed(MouseButton::Left);
+    let painting = buttons.pressed(MouseButton::Left) || buttons.just_pressed(MouseButton::Left);
     if state.mode != EditorMode::Paint || blocked.0 || !painting {
         *last_stamp = None;
         return;
@@ -125,7 +127,8 @@ pub fn paint(
     if !touches_tiles {
         return;
     }
-    for (tx, ty) in map.0.tiles_in_range(x, y, brush.size.saturating_sub(1)) {
+    let tiles = map.0.tiles_in_range(x, y, brush.size.saturating_sub(1));
+    for &(tx, ty) in &tiles {
         apply_fields(
             map.0.get_mut(tx, ty),
             brush.sea_level,
@@ -135,7 +138,7 @@ pub fn paint(
             brush.wetlands,
         );
     }
-    edited.write(MapEdited);
+    edited.write(MapEdited { tiles });
 }
 
 /// Left-click tile selection in Tile mode; pushes the tile's values to React.
@@ -184,7 +187,9 @@ pub fn on_update_tile(
         update.forest,
         update.wetlands,
     );
-    edited.write(MapEdited);
+    edited.write(MapEdited {
+        tiles: vec![(update.x, update.y)],
+    });
     state.selected = Some((update.x, update.y));
     send_tile_selected(&events, &map.0, update.x, update.y);
 }

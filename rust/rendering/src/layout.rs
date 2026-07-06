@@ -6,7 +6,7 @@ pub const HEX_SIZE: f32 = 148.0;
 
 pub const SQRT3: f32 = 1.732_050_8;
 
-const ROW_STEP: f32 = 1.5 * HEX_SIZE;
+pub const ROW_STEP: f32 = 1.5 * HEX_SIZE;
 const COL_STEP: f32 = SQRT3 * HEX_SIZE;
 
 /// World position of a tile center. Odd-r offset, pointy-top; grid rows grow
@@ -74,6 +74,17 @@ pub fn world_to_tile(map: &MapData, point: Vec2) -> Option<(u32, u32)> {
         return None;
     }
     Some((x as u32, y as u32))
+}
+
+/// Tile (odd-r offset) nearest the world point, clamped into a map of the
+/// given tile dimensions — for bucketing points that may sit off-map (e.g.
+/// jittered decor bases) to edge tiles.
+pub fn world_to_tile_clamped(width: u32, height: u32, point: Vec2) -> (u32, u32) {
+    let (x, y) = axial_to_offset(axial_round(world_to_fract_axial(point)));
+    (
+        x.clamp(0, width as i32 - 1) as u32,
+        y.clamp(0, height as i32 - 1) as u32,
+    )
 }
 
 /// The three hex centers whose triangle contains `point` — the containing hex
@@ -194,6 +205,18 @@ mod tests {
     }
 
     #[test]
+    fn world_to_tile_clamped_matches_on_map_and_clamps_off_map() {
+        let map = MapData::new(10, 8);
+        for (x, y) in map.coords() {
+            assert_eq!(world_to_tile_clamped(10, 8, tile_center(x, y)), (x, y));
+        }
+        let far_left = tile_center(0, 3) - Vec2::new(5.0 * COL_STEP, 0.0);
+        assert_eq!(world_to_tile_clamped(10, 8, far_left), (0, 3));
+        let far_bottom_right = tile_center(9, 7) + Vec2::new(5.0 * COL_STEP, -5.0 * ROW_STEP);
+        assert_eq!(world_to_tile_clamped(10, 8, far_bottom_right), (9, 7));
+    }
+
+    #[test]
     fn tile_blend_weights_are_barycentric() {
         let map = MapData::new(10, 10);
         // At a tile center the tile has full weight.
@@ -227,11 +250,7 @@ mod tests {
             for (_, weight) in blend {
                 assert!(weight >= 0.0, "{blend:?}");
             }
-            let dominant = blend
-                .iter()
-                .max_by(|a, b| a.1.total_cmp(&b.1))
-                .unwrap()
-                .0;
+            let dominant = blend.iter().max_by(|a, b| a.1.total_cmp(&b.1)).unwrap().0;
             if let Some(containing) = world_to_tile(&map, point) {
                 let containing = (containing.0 as i32, containing.1 as i32);
                 assert_eq!(dominant, containing, "point {point:?}");
