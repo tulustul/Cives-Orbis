@@ -1,0 +1,41 @@
+[workspace]
+resolver = "3"
+members = [
+  "data",
+  "map_generation",
+  "sim",
+  "persistence",
+  "ai",
+  "ui",
+  "rendering",
+  "game",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+
+[workspace.dependencies]
+bevy = "0.19"
+bevy-react = { path = "/home/tul/Projects/bevy-react/crates/core" }
+bevy_ecs_tilemap = "0.19"
+hexx = { version = "0.24", features = ["serde"] }
+noise = "0.9"
+rand = "0.9"
+rand_pcg = "0.9"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+data = { path = "data" }
+map_generation = { path = "map_generation" }
+sim = { path = "sim" }
+persistence = { path = "persistence" }
+ai = { path = "ai" }
+ui = { path = "ui" }
+rendering = { path = "rendering" }
+
+[profile.dev]
+opt-level = 1
+
+[profile.dev.package."*"]
+opt-level = 3

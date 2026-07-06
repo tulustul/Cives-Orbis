@@ -1,0 +1,10 @@
+[package]
+name = "rendering"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+sim = { workspace = true }
+bevy = { workspace = true }
+bevy_ecs_tilemap = { workspace = true }
+hexx = { workspace = true }

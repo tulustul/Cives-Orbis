@@ -1,0 +1,9 @@
+[package]
+name = "ui"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+sim = { workspace = true }
+bevy = { workspace = true }
+bevy-react = { workspace = true }

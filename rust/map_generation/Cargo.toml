@@ -1,0 +1,11 @@
+[package]
+name = "map_generation"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+data = { workspace = true }
+hexx = { workspace = true }
+noise = { workspace = true }
+rand = { workspace = true }
+rand_pcg = { workspace = true }
