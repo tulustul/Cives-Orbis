@@ -1,5 +1,6 @@
 import { BevyStyle } from "bevy-react/jsx";
 import { Editor } from "./editor/Editor";
+import { Minimap } from "./minimap/Minimap";
 
 export function App() {
   return (
@@ -10,6 +11,7 @@ export function App() {
       <node style={panelStyle} onPointerDown={() => {}}>
         <Editor />
       </node>
+      <Minimap />
     </node>
   );
 }

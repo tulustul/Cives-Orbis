@@ -38,8 +38,8 @@ fn main() {
     println!("map seed: {seed}");
     let map = generate_map(&GeneratorOptions {
         seed,
-        width: 200,
-        height: 120,
+        width: 400,
+        height: 220,
         ..Default::default()
     });
     let mut window = Window::default();

@@ -4,6 +4,11 @@ use bevy::prelude::*;
 use crate::layout::map_bounds;
 use crate::{WorldMap, WorldPointerBlocked};
 
+/// The camera looking at the world in the primary window, as opposed to
+/// auxiliary cameras rendering into textures (e.g. the minimap).
+#[derive(Component)]
+pub struct MainCamera;
+
 const PAN_SPEED: f32 = 1200.0;
 const ZOOM_STEP: f32 = 1.15;
 const MIN_SCALE: f32 = 0.3;
@@ -18,6 +23,7 @@ pub fn setup(mut commands: Commands, map: Res<WorldMap>, window: Single<&Window>
     let (center, scale) = dev_view_override().unwrap_or((bounds.center(), scale));
     commands.spawn((
         Camera2d,
+        MainCamera,
         Projection::Orthographic(OrthographicProjection {
             scale: scale.clamp(MIN_SCALE, MAX_SCALE),
             ..OrthographicProjection::default_2d()
@@ -40,7 +46,7 @@ fn dev_view_override() -> Option<(Vec2, f32)> {
 pub fn pan_keyboard(
     keys: Res<ButtonInput<KeyCode>>,
     time: Res<Time>,
-    camera: Single<(&mut Transform, &Projection), With<Camera2d>>,
+    camera: Single<(&mut Transform, &Projection), With<MainCamera>>,
 ) {
     let mut direction = Vec2::ZERO;
     if keys.any_pressed([KeyCode::ArrowLeft, KeyCode::KeyA]) {
@@ -67,7 +73,7 @@ pub fn pan_mouse(
     buttons: Res<ButtonInput<MouseButton>>,
     blocked: Res<WorldPointerBlocked>,
     mut motion: MessageReader<MouseMotion>,
-    camera: Single<(&mut Transform, &Projection), With<Camera2d>>,
+    camera: Single<(&mut Transform, &Projection), With<MainCamera>>,
 ) {
     if blocked.0 || (!buttons.pressed(MouseButton::Middle) && !buttons.pressed(MouseButton::Right))
     {
@@ -86,7 +92,7 @@ pub fn pan_mouse(
 pub fn zoom(
     blocked: Res<WorldPointerBlocked>,
     mut wheel: MessageReader<MouseWheel>,
-    camera: Single<&mut Projection, With<Camera2d>>,
+    camera: Single<&mut Projection, With<MainCamera>>,
 ) {
     if blocked.0 {
         wheel.clear();

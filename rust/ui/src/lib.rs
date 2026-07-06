@@ -6,6 +6,7 @@
 //! there to refresh `src/bevy.ts`.
 
 mod editor;
+mod minimap;
 
 use bevy::prelude::*;
 use bevy_react::{ReactAppExt, ReactUiPlugin};
@@ -23,6 +24,7 @@ impl Plugin for GameUiPlugin {
         app.add_plugins(ReactUiPlugin::new(BUNDLE_PATH));
         register_react_bindings(app);
         editor::add_editor_systems(app);
+        minimap::add_minimap_systems(app);
     }
 }
 
@@ -30,6 +32,7 @@ impl Plugin for GameUiPlugin {
 /// generated TypeScript can never drift from what the app actually handles.
 pub fn register_react_bindings(app: &mut App) {
     editor::register_bindings(app);
+    minimap::register_bindings(app);
 }
 
 /// Writes the typed TypeScript client (`bevy.ts`) for the React app.

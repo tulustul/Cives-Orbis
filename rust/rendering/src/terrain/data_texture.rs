@@ -6,6 +6,7 @@ use data::{Climate, MapData, SeaLevel, TileData};
 pub const FLAG_FOREST: u8 = 1;
 pub const FLAG_WETLANDS: u8 = 2;
 pub const FLAG_HILLS: u8 = 4;
+pub const FLAG_MOUNTAINS: u8 = 8;
 
 /// Terrain id doubles as the layer index in the terrain texture array.
 pub fn terrain_id(tile: &TileData) -> u8 {
@@ -33,6 +34,9 @@ fn tile_flags(tile: &TileData) -> u8 {
     }
     if tile.land_form == data::LandForm::Hills {
         flags |= FLAG_HILLS;
+    }
+    if tile.land_form == data::LandForm::Mountains {
+        flags |= FLAG_MOUNTAINS;
     }
     flags
 }

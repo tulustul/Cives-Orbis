@@ -1,0 +1,68 @@
+// Flat-color minimap: containing hex -> palette color. Same hex lookup as
+// terrain.wgsl, without domain warp, blending, or textures.
+
+#import bevy_sprite::mesh2d_vertex_output::VertexOutput
+
+struct MinimapParams {
+    colors: array<vec4<f32>, 9>,
+    map_size: vec2<f32>,
+    hex_size: f32,
+}
+
+@group(2) @binding(0) var<uniform> params: MinimapParams;
+@group(2) @binding(1) var tile_data: texture_2d<u32>;
+
+const SQRT3: f32 = 1.7320508;
+const FLAG_MOUNTAINS: u32 = 8u;
+const MOUNTAIN_COLOR: u32 = 8u;
+
+// World position -> fractional axial coordinates (pointy-top, rows toward -Y).
+fn world_to_axial(world: vec2<f32>) -> vec2<f32> {
+    let r = -world.y / (1.5 * params.hex_size);
+    let q = world.x / (SQRT3 * params.hex_size) - r / 2.0;
+    return vec2<f32>(q, r);
+}
+
+fn axial_round(frac: vec2<f32>) -> vec2<i32> {
+    let x = frac.x;
+    let z = frac.y;
+    let y = -x - z;
+    var rx = round(x);
+    var ry = round(y);
+    var rz = round(z);
+    let dx = abs(rx - x);
+    let dy = abs(ry - y);
+    let dz = abs(rz - z);
+    if dx > dy && dx > dz {
+        rx = -ry - rz;
+    } else if dy > dz {
+        ry = -rx - rz;
+    } else {
+        rz = -rx - ry;
+    }
+    return vec2<i32>(i32(rx), i32(rz));
+}
+
+// r = terrain id, g = flags; out of bounds clamps to the nearest edge tile,
+// matching the terrain shader.
+fn load_tile(axial: vec2<i32>) -> vec2<u32> {
+    let col = clamp(
+        axial.x + (axial.y - (axial.y & 1)) / 2,
+        0,
+        i32(params.map_size.x) - 1,
+    );
+    let row = clamp(axial.y, 0, i32(params.map_size.y) - 1);
+    let texel = textureLoad(tile_data, vec2<i32>(col, row), 0);
+    return vec2<u32>(texel.r, texel.g);
+}
+
+@fragment
+fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
+    let tile = load_tile(axial_round(world_to_axial(in.world_position.xy)));
+    // Sea (ids 0-1) wins over land forms; mountains win over climate.
+    var color_id = tile.x;
+    if tile.x > 1u && (tile.y & FLAG_MOUNTAINS) != 0u {
+        color_id = MOUNTAIN_COLOR;
+    }
+    return vec4<f32>(params.colors[color_id].rgb, 1.0);
+}

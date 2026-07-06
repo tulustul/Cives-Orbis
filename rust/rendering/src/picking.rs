@@ -2,12 +2,13 @@
 
 use bevy::prelude::*;
 
+use crate::camera::MainCamera;
 use crate::layout::world_to_tile;
 use crate::{HoveredTile, WorldMap};
 
 pub fn pick_hovered_tile(
     window: Single<&Window>,
-    camera: Single<(&Camera, &GlobalTransform), With<Camera2d>>,
+    camera: Single<(&Camera, &GlobalTransform), With<MainCamera>>,
     map: Res<WorldMap>,
     mut hovered: ResMut<HoveredTile>,
 ) {

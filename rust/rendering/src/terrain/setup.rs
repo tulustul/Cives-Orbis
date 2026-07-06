@@ -29,6 +29,13 @@ pub struct TerrainAssets {
 #[derive(Resource)]
 pub struct TerrainTileData(pub Handle<Image>);
 
+/// Builds the per-tile data texture at startup; shared by the terrain and
+/// minimap materials, so both pick up live edits from one image.
+pub fn create_tile_data(mut commands: Commands, map: Res<WorldMap>, mut images: ResMut<Assets<Image>>) {
+    let tile_data = images.add(build_tile_data_image(&map.0));
+    commands.insert_resource(TerrainTileData(tile_data));
+}
+
 pub fn load_terrain_textures(mut commands: Commands, asset_server: Res<AssetServer>) {
     let texture = asset_server
         .load_builder()
@@ -56,7 +63,8 @@ pub fn spawn_terrain_when_loaded(
     mut commands: Commands,
     mut assets: ResMut<TerrainAssets>,
     map: Res<WorldMap>,
-    mut images: ResMut<Assets<Image>>,
+    tile_data: Res<TerrainTileData>,
+    images: Res<Assets<Image>>,
     mut materials: ResMut<Assets<TerrainMaterial>>,
     mut meshes: ResMut<Assets<Mesh>>,
 ) {
@@ -67,8 +75,7 @@ pub fn spawn_terrain_when_loaded(
         return;
     }
 
-    let tile_data = images.add(build_tile_data_image(&map.0));
-    commands.insert_resource(TerrainTileData(tile_data.clone()));
+    let tile_data = tile_data.0.clone();
     let bounds = map_bounds(&map.0);
     let material = materials.add(TerrainMaterial {
         params: TerrainParams {

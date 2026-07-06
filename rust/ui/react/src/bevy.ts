@@ -45,6 +45,8 @@ repeat: boolean, ctrlKey: boolean, shiftKey: boolean, altKey: boolean,
  */
 metaKey: boolean, };
 export type LandForm = "Plains" | "Hills" | "Mountains";
+export type MinimapInfo = { aspect: number, };
+export type MinimapPan = { x: number, y: number, };
 export type SeaLevel = "None" | "Shallow" | "Deep";
 
 /** Every `emit` name and the payload type it carries. */
@@ -52,10 +54,12 @@ export interface ReactMessages {
   "editor.setBrush": EditorSetBrush;
   "editor.setMode": EditorSetMode;
   "editor.updateTile": EditorUpdateTile;
+  "minimap.pan": MinimapPan;
 }
 
 /** Every `request` name and its request/response types. */
 export interface ReactRequests {
+  "minimap.getInfo": { request: null; response: MinimapInfo };
 }
 
 /** Every Bevy → React event name and the payload it carries. */
@@ -106,5 +110,9 @@ export const bevy = {
     setBrush(value: EditorSetBrush): void { emit("editor.setBrush", value); },
     setMode(value: EditorSetMode): void { emit("editor.setMode", value); },
     updateTile(value: EditorUpdateTile): void { emit("editor.updateTile", value); },
+  },
+  minimap: {
+    getInfo(): Promise<MinimapInfo> { return request("minimap.getInfo", null); },
+    pan(value: MinimapPan): void { emit("minimap.pan", value); },
   },
 } as const;

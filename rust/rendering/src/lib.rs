@@ -4,6 +4,7 @@
 mod camera;
 mod decors;
 mod layout;
+mod minimap;
 mod picking;
 mod quads;
 mod rivers;
@@ -16,7 +17,9 @@ use bevy::prelude::*;
 use bevy::sprite_render::Material2dPlugin;
 use data::MapData;
 
+pub use camera::MainCamera;
 pub use layout::*;
+pub use minimap::MINIMAP_LAYER;
 pub use quads::{DecorLayer, QuadId, QuadProducersSet, QuadStore, StaticQuad};
 
 #[derive(Resource)]
@@ -56,11 +59,14 @@ impl Plugin for MapRenderingPlugin {
         embedded_asset!(app, "shaders/terrain.wgsl");
         embedded_asset!(app, "shaders/river.wgsl");
         embedded_asset!(app, "shaders/quads.wgsl");
+        embedded_asset!(app, "shaders/minimap.wgsl");
         app.add_plugins((
             Material2dPlugin::<terrain::TerrainMaterial>::default(),
             Material2dPlugin::<rivers::RiverMaterial>::default(),
             Material2dPlugin::<quads::QuadsMaterial>::default(),
+            Material2dPlugin::<minimap::MinimapMaterial>::default(),
         ));
+        app.init_gizmo_group::<minimap::MinimapGizmos>();
         app.add_message::<MapEdited>();
         app.init_resource::<HoveredTile>();
         app.init_resource::<HighlightedTiles>();
@@ -71,13 +77,19 @@ impl Plugin for MapRenderingPlugin {
             (
                 camera::setup,
                 terrain::load_terrain_textures,
+                (terrain::create_tile_data, minimap::setup).chain(),
+                minimap::configure_gizmos,
                 rivers::spawn_rivers,
                 (quads::setup, decors::spawn_decors).chain(),
             ),
         );
         app.add_systems(
             Update,
-            (terrain::spawn_terrain_when_loaded, camera::pan_keyboard),
+            (
+                terrain::spawn_terrain_when_loaded,
+                camera::pan_keyboard,
+                minimap::draw_view_rect,
+            ),
         );
         app.add_systems(
             Update,
