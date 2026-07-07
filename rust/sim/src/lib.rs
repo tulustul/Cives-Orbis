@@ -6,6 +6,7 @@ mod pathfinding;
 mod player;
 mod state;
 mod unit;
+mod visibility;
 
 pub use movement::*;
 pub use pathfinding::*;

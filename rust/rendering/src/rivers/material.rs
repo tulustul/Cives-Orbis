@@ -6,6 +6,8 @@ use bevy::sprite_render::{AlphaMode2d, Material2d};
 #[derive(ShaderType, Debug, Clone, Copy)]
 pub struct RiverParams {
     pub tint: Vec4,
+    pub map_size: Vec2,
+    pub hex_size: f32,
     pub scroll_speed: f32,
 }
 
@@ -16,6 +18,8 @@ pub struct RiverMaterial {
     #[texture(1)]
     #[sampler(2)]
     pub water_texture: Handle<Image>,
+    #[texture(3, sample_type = "u_int")]
+    pub tile_data: Handle<Image>,
 }
 
 impl Material2d for RiverMaterial {

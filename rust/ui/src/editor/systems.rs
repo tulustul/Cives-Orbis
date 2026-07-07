@@ -6,11 +6,14 @@ use std::collections::HashSet;
 use bevy::prelude::*;
 use bevy_react::{PointerCapture, ReactEvents};
 use data::{MapData, TileData};
-use rendering::{HighlightedTiles, HoveredTile, MapEdited, WorldMap, WorldPointerBlocked};
+use rendering::{
+    FogOfWarEnabled, HighlightedTiles, HoveredTile, MapEdited, SimState, WorldMap,
+    WorldPointerBlocked,
+};
 
 use crate::editor::messages::{
-    EditorMode, EditorSetBrush, EditorSetEnabled, EditorSetMode, EditorTileSelected,
-    EditorUpdateTile,
+    EditorMode, EditorRevealAll, EditorSetBrush, EditorSetEnabled, EditorSetFogOfWar,
+    EditorSetMode, EditorTileSelected, EditorUpdateTile,
 };
 
 #[derive(Resource)]
@@ -200,6 +203,26 @@ pub fn on_set_enabled(
 
 pub fn on_set_brush(message: On<EditorSetBrush>, mut state: ResMut<EditorState>) {
     state.brush = message.event().clone();
+}
+
+/// Reveals the whole map (explored, not visible). The `ResMut` write is what
+/// triggers the fog texture refresh via change detection.
+pub fn on_reveal_all(
+    _: On<EditorRevealAll>,
+    map: Option<Res<WorldMap>>,
+    sim: Option<ResMut<SimState>>,
+) {
+    let (Some(map), Some(mut sim)) = (map, sim) else {
+        return;
+    };
+    sim.0.explore_all(&map.0);
+}
+
+pub fn on_set_fog_of_war(
+    message: On<EditorSetFogOfWar>,
+    mut enabled: ResMut<FogOfWarEnabled>,
+) {
+    enabled.0 = message.event().enabled;
 }
 
 pub fn on_update_tile(

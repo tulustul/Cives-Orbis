@@ -11,6 +11,7 @@
       "productionCost": 50,
       "capacity": 0,
       "supplyRange": 0,
+      "sightRange": 2,
       "strongRequirements": [],
       "weakRequirements": [
         { "type": "city.haveBuilding", "building": "building_granary" },
@@ -39,6 +40,7 @@
       "productionCost": 20,
       "capacity": 0,
       "supplyRange": 0,
+      "sightRange": 2,
       "strongRequirements": [],
       "weakRequirements": [{ "type": "city.size", "size": 2 }]
     },
@@ -52,6 +54,7 @@
       "productionCost": 10,
       "capacity": 0,
       "supplyRange": 0,
+      "sightRange": 2,
       "strongRequirements": [],
       "weakRequirements": []
     },
@@ -65,6 +68,7 @@
       "productionCost": 20,
       "capacity": 0,
       "supplyRange": 0,
+      "sightRange": 2,
       "strongRequirements": [],
       "weakRequirements": []
     },
@@ -78,6 +82,7 @@
       "productionCost": 40,
       "capacity": 0,
       "supplyRange": 0,
+      "sightRange": 2,
       "strongRequirements": [],
       "weakRequirements": []
     },
@@ -91,6 +96,7 @@
       "productionCost": 60,
       "capacity": 0,
       "supplyRange": 0,
+      "sightRange": 2,
       "strongRequirements": [],
       "weakRequirements": []
     },
@@ -104,6 +110,7 @@
       "productionCost": 6000,
       "capacity": 0,
       "supplyRange": 0,
+      "sightRange": 2,
       "strongRequirements": [],
       "weakRequirements": []
     },
@@ -117,6 +124,7 @@
       "productionCost": 50,
       "capacity": 0,
       "supplyRange": 0,
+      "sightRange": 2,
       "strongRequirements": [{ "type": "city.isCoastline" }],
       "weakRequirements": [
         { "type": "city.needDistrict", "district": "district_port" }
@@ -132,6 +140,7 @@
       "productionCost": 50,
       "capacity": 2,
       "supplyRange": 0,
+      "sightRange": 2,
       "strongRequirements": [{ "type": "city.isCoastline" }],
       "weakRequirements": [
         { "type": "city.needDistrict", "district": "district_port" }

@@ -98,7 +98,7 @@ pub fn apply_game_commands(world: &mut World) {
         ..Default::default()
     });
     let starting = map_generation::generate_starting_locations(&map, PLAYER_COUNT, seed);
-    let state = sim::GameState::new_game(seed, &starting);
+    let state = sim::GameState::new_game(seed, &map, &starting);
     for (player, unit) in state.players.iter().zip(&state.units) {
         println!("player nation: {}, start: {:?}", player.nation_id, unit.tile);
     }

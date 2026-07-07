@@ -14,6 +14,7 @@ use rand_pcg::Pcg64Mcg;
 
 use crate::layout::{HEX_SIZE, corner_position, tile_center};
 use crate::rivers::{RiverMaterial, RiverParams};
+use crate::terrain::TerrainTileData;
 use crate::{MapScoped, WorldMap};
 
 const RIVER_Z: f32 = 5.0;
@@ -34,6 +35,7 @@ pub fn spawn_rivers(
     mut commands: Commands,
     map: Res<WorldMap>,
     asset_server: Res<AssetServer>,
+    tile_data: Res<TerrainTileData>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<RiverMaterial>>,
 ) {
@@ -54,9 +56,12 @@ pub fn spawn_rivers(
     let material = materials.add(RiverMaterial {
         params: RiverParams {
             tint: RIVER_TINT,
+            map_size: Vec2::new(map.0.width as f32, map.0.height as f32),
+            hex_size: HEX_SIZE,
             scroll_speed: SCROLL_SPEED,
         },
         water_texture: water,
+        tile_data: tile_data.0.clone(),
     });
     for river in &map.0.rivers.rivers {
         commands.spawn((

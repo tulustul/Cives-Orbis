@@ -59,6 +59,19 @@ impl Default for EditorSetBrush {
     }
 }
 
+/// Marks the whole map explored for every player (the TS editor "Reveal
+/// map"); tiles show up in the fogged, out-of-view style until units see
+/// them. No-op for editor-only maps without a simulation.
+#[react_message(name = "editor.revealAll")]
+pub struct EditorRevealAll {}
+
+/// Render-only fog-of-war switch; the sim's knowledge is untouched.
+#[react_message(name = "editor.setFogOfWar")]
+#[serde(rename_all = "camelCase")]
+pub struct EditorSetFogOfWar {
+    pub enabled: bool,
+}
+
 /// Single-tile edit from the Tile tab. `None` fields are left unchanged.
 #[react_message(name = "editor.updateTile")]
 #[serde(rename_all = "camelCase")]

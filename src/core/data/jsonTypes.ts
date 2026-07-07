@@ -43,6 +43,7 @@ export type JsonUnit = JsonProduct & {
   traits: UnitTrait[];
   capacity: number;
   supplyRange: number;
+  sightRange: number;
 };
 
 export type JsonBuilding = JsonProduct & {

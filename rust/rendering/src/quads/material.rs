@@ -1,7 +1,7 @@
 //! Shared array-texture material for QuadStore chunk meshes.
 
 use bevy::prelude::*;
-use bevy::render::render_resource::AsBindGroup;
+use bevy::render::render_resource::{AsBindGroup, ShaderType};
 use bevy::shader::ShaderRef;
 use bevy::sprite_render::{AlphaMode2d, Material2d};
 
@@ -20,11 +20,22 @@ impl DecorLayer {
     }
 }
 
+/// The hex lookup parameters fog sampling needs (a subset of `TerrainParams`).
+#[derive(ShaderType, Debug, Clone, Copy)]
+pub struct QuadsParams {
+    pub map_size: Vec2,
+    pub hex_size: f32,
+}
+
 #[derive(Asset, TypePath, AsBindGroup, Clone)]
 pub struct QuadsMaterial {
     #[texture(0, dimension = "2d_array")]
     #[sampler(1)]
     pub texture: Handle<Image>,
+    #[uniform(2)]
+    pub params: QuadsParams,
+    #[texture(3, sample_type = "u_int")]
+    pub tile_data: Handle<Image>,
 }
 
 impl Material2d for QuadsMaterial {

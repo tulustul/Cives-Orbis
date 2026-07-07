@@ -76,6 +76,9 @@ impl GameState {
         if let Some(path) = unit.path.as_mut() {
             path.start_turn = 1;
         }
+        if !stepped.is_empty() {
+            self.update_visibility(map);
+        }
         stepped
     }
 }

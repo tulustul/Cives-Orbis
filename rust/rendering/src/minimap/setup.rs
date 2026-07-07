@@ -9,7 +9,10 @@ use bevy::sprite_render::MeshMaterial2d;
 use crate::camera::MainCamera;
 use crate::{MapScoped, WorldMap};
 use crate::layout::{HEX_SIZE, corner_position, map_bounds};
-use crate::minimap::{MINIMAP_LAYER, MinimapMaterial, MinimapParams, PALETTE_LEN};
+use crate::minimap::{
+    MINIMAP_LAYER, MinimapMaterial, MinimapParams, MinimapRiverMaterial, MinimapRiverParams,
+    PALETTE_LEN,
+};
 use crate::terrain::TerrainTileData;
 
 const MAP_Z: f32 = 0.0;
@@ -52,7 +55,7 @@ pub fn setup(
     tile_data: Res<TerrainTileData>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut minimap_materials: ResMut<Assets<MinimapMaterial>>,
-    mut color_materials: ResMut<Assets<ColorMaterial>>,
+    mut river_materials: ResMut<Assets<MinimapRiverMaterial>>,
 ) {
     let bounds = map_bounds(&map.0);
     let material = minimap_materials.add(MinimapMaterial {
@@ -75,7 +78,14 @@ pub fn setup(
         commands.spawn((
             MapScoped,
             Mesh2d(meshes.add(mesh)),
-            MeshMaterial2d(color_materials.add(RIVER_COLOR)),
+            MeshMaterial2d(river_materials.add(MinimapRiverMaterial {
+                params: MinimapRiverParams {
+                    color: RIVER_COLOR.to_linear().to_vec4(),
+                    map_size: Vec2::new(map.0.width as f32, map.0.height as f32),
+                    hex_size: HEX_SIZE,
+                },
+                tile_data: tile_data.0.clone(),
+            })),
             Transform::from_xyz(0.0, 0.0, RIVER_Z),
             RenderLayers::layer(MINIMAP_LAYER),
         ));

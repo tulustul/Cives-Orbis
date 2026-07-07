@@ -1,5 +1,7 @@
 // Flat-color minimap: containing hex -> palette color. Same hex lookup as
-// terrain.wgsl, without domain warp, blending, or textures.
+// terrain.wgsl, without domain warp, blending, or textures. Fog of war is
+// one-level, flat and hard-edged per hex, matching the minimap's simplified
+// style: explored tiles show their normal color, unexplored are black.
 
 #import bevy_sprite::mesh2d_vertex_output::VertexOutput
 
@@ -43,9 +45,9 @@ fn axial_round(frac: vec2<f32>) -> vec2<i32> {
     return vec2<i32>(i32(rx), i32(rz));
 }
 
-// r = terrain id, g = flags; out of bounds clamps to the nearest edge tile,
-// matching the terrain shader.
-fn load_tile(axial: vec2<i32>) -> vec2<u32> {
+// r = terrain id, g = flags, a = fog status; out of bounds clamps to the
+// nearest edge tile, matching the terrain shader.
+fn load_tile(axial: vec2<i32>) -> vec3<u32> {
     let col = clamp(
         axial.x + (axial.y - (axial.y & 1)) / 2,
         0,
@@ -53,7 +55,7 @@ fn load_tile(axial: vec2<i32>) -> vec2<u32> {
     );
     let row = clamp(axial.y, 0, i32(params.map_size.y) - 1);
     let texel = textureLoad(tile_data, vec2<i32>(col, row), 0);
-    return vec2<u32>(texel.r, texel.g);
+    return vec3<u32>(texel.r, texel.g, texel.a);
 }
 
 @fragment
@@ -64,5 +66,6 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
     if tile.x > 1u && (tile.y & FLAG_MOUNTAINS) != 0u {
         color_id = MOUNTAIN_COLOR;
     }
-    return vec4<f32>(params.colors[color_id].rgb, 1.0);
+    let color = params.colors[color_id].rgb * f32(tile.z >= 1u);
+    return vec4<f32>(color, 1.0);
 }

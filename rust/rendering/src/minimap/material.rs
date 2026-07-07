@@ -31,3 +31,26 @@ impl Material2d for MinimapMaterial {
         "embedded://rendering/shaders/minimap.wgsl".into()
     }
 }
+
+#[derive(ShaderType, Debug, Clone, Copy)]
+pub struct MinimapRiverParams {
+    pub color: Vec4,
+    pub map_size: Vec2,
+    pub hex_size: f32,
+}
+
+/// Flat color with the minimap's per-hex fog, for the river line mesh (a
+/// plain `ColorMaterial` would draw rivers over unexplored black).
+#[derive(Asset, TypePath, AsBindGroup, Clone)]
+pub struct MinimapRiverMaterial {
+    #[uniform(0)]
+    pub params: MinimapRiverParams,
+    #[texture(1, sample_type = "u_int")]
+    pub tile_data: Handle<Image>,
+}
+
+impl Material2d for MinimapRiverMaterial {
+    fn fragment_shader() -> ShaderRef {
+        "embedded://rendering/shaders/minimap_river.wgsl".into()
+    }
+}

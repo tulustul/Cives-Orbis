@@ -4,6 +4,7 @@
 import { useState } from "react";
 import { BevyStyle } from "bevy-react/jsx";
 import { bevy, EditorMode } from "../bevy";
+import { useEditorStore } from "../store/editorStore";
 import { TileEditor } from "./TileEditor";
 import { TilesPainter } from "./TilesPainter";
 
@@ -14,6 +15,8 @@ const TABS: { mode: EditorMode; label: string }[] = [
 
 export function Editor() {
   const [tab, setTab] = useState<EditorMode>("Tile");
+  const fogEnabled = useEditorStore((state) => state.fogEnabled);
+  const toggleFog = useEditorStore((state) => state.toggleFog);
 
   const selectTab = (mode: EditorMode) => {
     setTab(mode);
@@ -36,6 +39,22 @@ export function Editor() {
         ))}
       </node>
       {tab === "Tile" ? <TileEditor /> : <TilesPainter />}
+      <node style={fogRowStyle}>
+        <button
+          style={fogEnabled ? activeTabStyle : tabStyle}
+          hoverStyle={tabHoverStyle}
+          onClick={toggleFog}
+        >
+          <text style={tabTextStyle}>Fog of war</text>
+        </button>
+        <button
+          style={tabStyle}
+          hoverStyle={tabHoverStyle}
+          onClick={() => bevy.editor.revealAll({})}
+        >
+          <text style={tabTextStyle}>Reveal all tiles</text>
+        </button>
+      </node>
     </node>
   );
 }
@@ -52,6 +71,11 @@ const titleStyle: BevyStyle = {
 };
 
 const tabsStyle: BevyStyle = {
+  flexDirection: "row",
+  gap: 4,
+};
+
+const fogRowStyle: BevyStyle = {
   flexDirection: "row",
   gap: 4,
 };

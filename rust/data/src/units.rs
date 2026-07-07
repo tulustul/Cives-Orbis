@@ -34,6 +34,7 @@ pub struct UnitDefinition {
     pub action_points: u32,
     pub strength: u32,
     pub production_cost: u32,
+    pub sight_range: u32,
 }
 
 impl UnitDefinition {
@@ -88,6 +89,7 @@ mod tests {
         assert_eq!(settler.action_points, 2);
         assert_eq!(settler.strength, 0);
         assert_eq!(settler.production_cost, 50);
+        assert_eq!(settler.sight_range, 2);
         assert!(settler.traits.contains(&UnitTrait::Settler));
         assert!(settler.traits.contains(&UnitTrait::Land));
         assert!(!settler.is_military());

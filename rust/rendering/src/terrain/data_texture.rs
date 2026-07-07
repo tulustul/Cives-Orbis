@@ -41,8 +41,9 @@ fn tile_flags(tile: &TileData) -> u8 {
     flags
 }
 
-/// One texel per hex: r = terrain id, g = flags, b = highlight. Texel (x, y) =
-/// tile (x, y). Keeps its CPU-side bytes (MAIN_WORLD) so edits can patch it.
+/// One texel per hex: r = terrain id, g = flags, b = highlight, a = fog
+/// status (0 unexplored / 1 explored / 2 visible). Texel (x, y) = tile
+/// (x, y). Keeps its CPU-side bytes (MAIN_WORLD) so edits can patch it.
 pub fn build_tile_data_image(map: &MapData) -> Image {
     let (width, height) = (map.width, map.height);
     let mut data = vec![0u8; (width * height * 4) as usize];
@@ -68,7 +69,7 @@ pub fn build_tile_data_image(map: &MapData) -> Image {
 }
 
 /// Rewrites terrain ids and flags into an existing tile-data image, leaving
-/// the highlight channel (b) untouched.
+/// the highlight (b) and fog (a) channels untouched.
 pub fn refresh_tile_data(image: &mut Image, map: &MapData) {
     let data = image
         .data

@@ -5,6 +5,7 @@ import { TopBar } from "./game/TopBar";
 import { TurnToast } from "./game/TurnToast";
 import { MainMenu } from "./menu/MainMenu";
 import { Minimap } from "./minimap/Minimap";
+import { useEditorStore } from "./store/editorStore";
 import { useMenuStore } from "./store/menuStore";
 
 export function App() {
@@ -15,9 +16,13 @@ export function App() {
     const { setGameRunning, toggle } = useMenuStore.getState();
     // Subscribe before the getState fetch, so an autostarted game's event
     // can't slip between them.
-    const offState = bevy.on("game.stateChanged", ({ running }) =>
-      setGameRunning(running),
-    );
+    const offState = bevy.on("game.stateChanged", ({ running }) => {
+      setGameRunning(running);
+      // Bevy resets its per-game resources (fog toggle) on game creation.
+      if (running) {
+        useEditorStore.getState().reset();
+      }
+    });
     const offKey = bevy.on("keyDown", (event) => {
       if (event.key === "Escape" && !event.repeat) {
         toggle();

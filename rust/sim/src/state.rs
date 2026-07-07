@@ -1,5 +1,7 @@
 //! The simulation state: plain data, mutated only through its methods.
 
+use std::collections::HashSet;
+
 use rand::{Rng, SeedableRng};
 use rand_pcg::Pcg64Mcg;
 
@@ -36,7 +38,7 @@ impl GameState {
     /// with a distinct seeded-random nation and a settler on its tile. Fewer
     /// tiles than requested players (degenerate maps) just means fewer
     /// players; zero is valid.
-    pub fn new_game(seed: u64, starting_tiles: &[(u32, u32)]) -> GameState {
+    pub fn new_game(seed: u64, map: &data::MapData, starting_tiles: &[(u32, u32)]) -> GameState {
         let mut rng = Pcg64Mcg::seed_from_u64(seed ^ NATION_PICK_SALT);
         let mut state = GameState::default();
         let mut available: Vec<&data::Nation> = data::nations().iter().collect();
@@ -48,6 +50,7 @@ impl GameState {
             let player = state.add_player(nation);
             state.spawn_unit(SETTLER_ID, tile, player);
         }
+        state.update_visibility(map);
         state
     }
 
@@ -58,6 +61,8 @@ impl GameState {
             nation_id: nation.id.clone(),
             primary_color: nation.colors.primary.clone(),
             secondary_color: nation.colors.secondary.clone(),
+            explored_tiles: HashSet::new(),
+            visible_tiles: HashSet::new(),
         });
         id
     }
@@ -103,6 +108,7 @@ impl GameState {
             unit.ap_half_left = unit.max_ap_half();
         }
         self.turn += 1;
+        self.update_visibility(map);
     }
 }
 
@@ -112,7 +118,8 @@ mod tests {
 
     #[test]
     fn new_game_spawns_a_settler_per_player() {
-        let state = GameState::new_game(7, &[(10, 10), (30, 20)]);
+        let map = crate::movement::tests::land_map(40, 30);
+        let state = GameState::new_game(7, &map, &[(10, 10), (30, 20)]);
         assert_eq!(state.players.len(), 2);
         assert_eq!(state.units.len(), 2);
         assert_ne!(state.players[0].nation_id, state.players[1].nation_id);
@@ -126,8 +133,9 @@ mod tests {
 
     #[test]
     fn new_game_is_deterministic_per_seed() {
+        let map = crate::movement::tests::land_map(12, 12);
         let nations = |seed| {
-            GameState::new_game(seed, &[(1, 1), (5, 5), (9, 9)])
+            GameState::new_game(seed, &map, &[(1, 1), (5, 5), (9, 9)])
                 .players
                 .iter()
                 .map(|player| player.nation_id.clone())
@@ -139,7 +147,8 @@ mod tests {
 
     #[test]
     fn new_game_tolerates_no_starting_tiles() {
-        let state = GameState::new_game(1, &[]);
+        let map = crate::movement::tests::land_map(4, 4);
+        let state = GameState::new_game(1, &map, &[]);
         assert!(state.players.is_empty());
         assert!(state.units.is_empty());
         assert_eq!(state.turn, 1);
@@ -148,7 +157,7 @@ mod tests {
     #[test]
     fn next_turn_continues_stored_paths_and_refills() {
         let map = crate::movement::tests::land_map(12, 5);
-        let mut state = GameState::new_game(7, &[(2, 2)]);
+        let mut state = GameState::new_game(7, &map, &[(2, 2)]);
         let unit_id = state.units[0].id;
         let path = crate::find_path(&map, &state.units[0], (8, 2)).unwrap();
         state.units[0].path = Some(path);
@@ -177,7 +186,7 @@ mod tests {
     #[test]
     fn next_turn_refills_units_without_paths() {
         let map = crate::movement::tests::land_map(8, 5);
-        let mut state = GameState::new_game(7, &[(2, 2)]);
+        let mut state = GameState::new_game(7, &map, &[(2, 2)]);
         state.units[0].ap_half_left = 0;
         state.next_turn(&map);
         assert_eq!(state.units[0].tile, (2, 2));

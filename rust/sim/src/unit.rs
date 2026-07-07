@@ -29,4 +29,12 @@ impl Unit {
             .expect("unit definition missing");
         definition.action_points * HALF_AP_PER_AP
     }
+
+    /// How far this unit sees, in tiles (the TS `getVisibleTiles` range).
+    pub fn sight_range(&self) -> u32 {
+        let definition = data::unit_definitions()
+            .get(&self.definition_id)
+            .expect("unit definition missing");
+        definition.sight_range
+    }
 }

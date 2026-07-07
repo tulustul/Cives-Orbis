@@ -204,7 +204,7 @@ export class UnitCore {
   }
 
   getVisibleTiles(): Set<TileCore> {
-    return this.tile.getTilesInRange(2);
+    return this.tile.getTilesInRange(this.definition.sightRange);
   }
 
   get isSupplied() {

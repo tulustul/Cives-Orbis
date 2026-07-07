@@ -1,5 +1,6 @@
 #import bevy_sprite::mesh2d_vertex_output::VertexOutput
 #import bevy_sprite::mesh2d_view_bindings::globals
+#import rendering::fog::{fog_factors, fog_apply}
 
 struct TerrainParams {
     map_size: vec2<f32>,
@@ -274,6 +275,9 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
         color = mix(color, FOAM_COLOR, foam * FOAM_STRENGTH);
     }
 
+    color = fog_apply(color, fog_factors(tile_data, world, params.map_size, params.hex_size));
+
+    // Applied after fog so the editor brush stays visible over fogged tiles.
     if load_highlight(axial_round(world_to_axial(world))) != 0u {
         color = mix(color, HIGHLIGHT_COLOR, HIGHLIGHT_MIX);
     }

@@ -15,6 +15,7 @@ use std::collections::HashSet;
 
 use bevy::asset::embedded_asset;
 use bevy::prelude::*;
+use bevy::shader::load_shader_library;
 use bevy::sprite_render::Material2dPlugin;
 use data::MapData;
 
@@ -94,6 +95,17 @@ pub struct HoveredTile(pub Option<(u32, u32)>);
 #[derive(Resource, Default)]
 pub struct HighlightedTiles(pub HashSet<(u32, u32)>);
 
+/// Render-only fog-of-war switch (the TS `mapUi.fogOfWarEnabled`): turning it
+/// off draws the whole map as visible without touching the sim's knowledge.
+#[derive(Resource)]
+pub struct FogOfWarEnabled(pub bool);
+
+impl Default for FogOfWarEnabled {
+    fn default() -> Self {
+        Self(true)
+    }
+}
+
 /// When true (e.g. the pointer is over UI), world mouse input — camera
 /// pan/zoom — is ignored. Picking still runs so UI can clear highlights.
 #[derive(Resource, Default)]
@@ -112,11 +124,14 @@ impl Plugin for MapRenderingPlugin {
         embedded_asset!(app, "shaders/river.wgsl");
         embedded_asset!(app, "shaders/quads.wgsl");
         embedded_asset!(app, "shaders/minimap.wgsl");
+        embedded_asset!(app, "shaders/minimap_river.wgsl");
+        load_shader_library!(app, "shaders/fog.wgsl");
         app.add_plugins((
             Material2dPlugin::<terrain::TerrainMaterial>::default(),
             Material2dPlugin::<rivers::RiverMaterial>::default(),
             Material2dPlugin::<quads::QuadsMaterial>::default(),
             Material2dPlugin::<minimap::MinimapMaterial>::default(),
+            Material2dPlugin::<minimap::MinimapRiverMaterial>::default(),
         ));
         app.init_gizmo_group::<minimap::MinimapGizmos>();
         app.add_message::<MapEdited>();
@@ -128,6 +143,7 @@ impl Plugin for MapRenderingPlugin {
         app.init_resource::<SelectedUnit>();
         app.init_resource::<PlannedPath>();
         app.init_resource::<EditorActive>();
+        app.init_resource::<FogOfWarEnabled>();
         app.init_gizmo_group::<units::UnitOverlayGizmos>();
         app.add_systems(
             Startup,
@@ -142,12 +158,16 @@ impl Plugin for MapRenderingPlugin {
         app.add_systems(
             Update,
             (
-                (terrain::create_tile_data, minimap::setup).chain(),
-                rivers::spawn_rivers,
-                (quads::setup, decors::spawn_decors).chain(),
-                units::spawn_units,
-                camera::frame_map,
+                terrain::create_tile_data,
+                (
+                    minimap::setup,
+                    rivers::spawn_rivers,
+                    (quads::setup, decors::spawn_decors).chain(),
+                    units::spawn_units,
+                    camera::frame_map,
+                ),
             )
+                .chain()
                 .in_set(MapSetupSet)
                 .run_if(on_message::<WorldMapCreated>),
         );
@@ -173,14 +193,16 @@ impl Plugin for MapRenderingPlugin {
             Update,
             (
                 units::sync_unit_transforms.run_if(resource_exists_and_changed::<SimState>),
+                units::sync_unit_visibility.run_if(resource_exists::<SimState>),
                 units::draw_unit_overlay.run_if(resource_exists::<SimState>),
             )
                 .after(GameInputSet),
         );
         app.add_systems(
             Update,
-            (terrain::refresh_on_map_edited, terrain::apply_highlight)
+            (terrain::refresh_on_map_edited, terrain::apply_highlight, terrain::apply_fog)
                 .after(WorldInputSet)
+                .after(MapSetupSet)
                 .run_if(resource_exists::<WorldMap>),
         );
         app.add_systems(
@@ -219,6 +241,7 @@ pub fn clear_map_scene(world: &mut World) {
     world.insert_resource(HighlightedTiles::default());
     world.insert_resource(SelectedUnit::default());
     world.insert_resource(PlannedPath::default());
+    world.insert_resource(FogOfWarEnabled::default());
     // Stale coords queued last frame would index out of bounds on a smaller
     // new map.
     world.resource_mut::<Messages<MapEdited>>().clear();

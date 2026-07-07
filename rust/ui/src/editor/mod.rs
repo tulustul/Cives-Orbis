@@ -16,6 +16,8 @@ pub fn register_bindings(app: &mut App) {
     app.add_react_handler(on_set_enabled);
     app.add_react_handler(on_set_brush);
     app.add_react_handler(on_update_tile);
+    app.add_react_handler(on_reveal_all);
+    app.add_react_handler(on_set_fog_of_war);
     app.add_react_event::<EditorTileSelected>();
 }
 

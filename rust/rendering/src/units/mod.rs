@@ -11,7 +11,7 @@ use std::collections::HashMap;
 use bevy::prelude::*;
 
 use crate::layout::tile_center;
-use crate::{MapScoped, SimState};
+use crate::{FogOfWarEnabled, MapScoped, SimState};
 pub use overlay::{UnitOverlayGizmos, configure_overlay_gizmos, draw_unit_overlay};
 
 /// Units draw above every baked quad chunk (`QUADS_Z_BASE` = 10 plus the
@@ -36,6 +36,7 @@ pub struct UnitSprite(pub sim::UnitId);
 
 pub fn spawn_units(
     sim: Option<Res<SimState>>,
+    fog_enabled: Res<FogOfWarEnabled>,
     asset_server: Res<AssetServer>,
     mut commands: Commands,
 ) {
@@ -53,7 +54,7 @@ pub fn spawn_units(
                 Transform::from_translation(
                     tile_center(unit.tile.0, unit.tile.1).extend(UNIT_Z),
                 ),
-                Visibility::default(),
+                unit_visibility(&sim.0, unit.tile, fog_enabled.0),
             ))
             .with_children(|parent| {
                 parent.spawn(Sprite {
@@ -89,6 +90,35 @@ pub fn sync_unit_transforms(
             continue;
         };
         transform.translation = tile_center(x, y).extend(UNIT_Z);
+    }
+}
+
+/// A unit sprite is only shown while its tile is in the tracked player's
+/// view (the TS units-layer fog mask); with fog off everything shows.
+fn unit_visibility(sim: &sim::GameState, tile: (u32, u32), fog_enabled: bool) -> Visibility {
+    let hidden = fog_enabled
+        && sim
+            .tracked_player()
+            .is_some_and(|player| !player.visible_tiles.contains(&tile));
+    if hidden { Visibility::Hidden } else { Visibility::default() }
+}
+
+/// Re-evaluates sprite visibility whenever the sim or the fog switch change.
+pub fn sync_unit_visibility(
+    sim: Res<SimState>,
+    fog_enabled: Res<FogOfWarEnabled>,
+    mut sprites: Query<(&UnitSprite, &mut Visibility)>,
+) {
+    if !sim.is_changed() && !fog_enabled.is_changed() {
+        return;
+    }
+    let tiles: HashMap<sim::UnitId, (u32, u32)> =
+        sim.0.units.iter().map(|unit| (unit.id, unit.tile)).collect();
+    for (sprite, mut visibility) in &mut sprites {
+        let Some(&tile) = tiles.get(&sprite.0) else {
+            continue;
+        };
+        *visibility = unit_visibility(&sim.0, tile, fog_enabled.0);
     }
 }
 
