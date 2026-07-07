@@ -6,14 +6,16 @@ use bevy::mesh::PrimitiveTopology;
 use bevy::prelude::*;
 use bevy::sprite_render::MeshMaterial2d;
 
+use crate::borders::{MAX_PLAYERS, OwnerTileData};
 use crate::camera::MainCamera;
-use crate::{MapScoped, WorldMap};
+use crate::colors::player_color;
 use crate::layout::{HEX_SIZE, corner_position, map_bounds};
 use crate::minimap::{
     MINIMAP_LAYER, MinimapMaterial, MinimapParams, MinimapRiverMaterial, MinimapRiverParams,
     PALETTE_LEN,
 };
 use crate::terrain::TerrainTileData;
+use crate::{MapScoped, SimState, WorldMap};
 
 const MAP_Z: f32 = 0.0;
 const RIVER_Z: f32 = 1.0;
@@ -48,23 +50,33 @@ pub fn configure_gizmos(mut config_store: ResMut<GizmoConfigStore>) {
     config.line.width = VIEW_RECT_LINE_WIDTH;
 }
 
-/// Spawns the flat-color map quad and the river polylines.
+/// Spawns the flat-color map quad.
 pub fn setup(
     mut commands: Commands,
     map: Res<WorldMap>,
+    sim: Option<Res<SimState>>,
     tile_data: Res<TerrainTileData>,
+    owner_data: Res<OwnerTileData>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut minimap_materials: ResMut<Assets<MinimapMaterial>>,
-    mut river_materials: ResMut<Assets<MinimapRiverMaterial>>,
 ) {
     let bounds = map_bounds(&map.0);
+    let mut player_colors = [Vec4::ZERO; MAX_PLAYERS];
+    if let Some(sim) = &sim {
+        for (i, player) in sim.0.players.iter().take(MAX_PLAYERS).enumerate() {
+            player_colors[i] =
+                Vec4::from_array(player_color(&player.primary_color).to_linear().to_f32_array());
+        }
+    }
     let material = minimap_materials.add(MinimapMaterial {
         params: MinimapParams {
             colors: PALETTE.map(|color| color.to_linear().to_vec4()),
+            player_colors,
             map_size: Vec2::new(map.0.width as f32, map.0.height as f32),
             hex_size: HEX_SIZE,
         },
         tile_data: tile_data.0.clone(),
+        owner_data: owner_data.0.clone(),
     });
     commands.spawn((
         MapScoped,
@@ -73,23 +85,33 @@ pub fn setup(
         Transform::from_translation(bounds.center().extend(MAP_Z)),
         RenderLayers::layer(MINIMAP_LAYER),
     ));
+}
 
-    if let Some(mesh) = river_lines_mesh(&map.0) {
-        commands.spawn((
-            MapScoped,
-            Mesh2d(meshes.add(mesh)),
-            MeshMaterial2d(river_materials.add(MinimapRiverMaterial {
-                params: MinimapRiverParams {
-                    color: RIVER_COLOR.to_linear().to_vec4(),
-                    map_size: Vec2::new(map.0.width as f32, map.0.height as f32),
-                    hex_size: HEX_SIZE,
-                },
-                tile_data: tile_data.0.clone(),
-            })),
-            Transform::from_xyz(0.0, 0.0, RIVER_Z),
-            RenderLayers::layer(MINIMAP_LAYER),
-        ));
-    }
+/// Spawns the river polylines.
+pub fn spawn_rivers(
+    mut commands: Commands,
+    map: Res<WorldMap>,
+    tile_data: Res<TerrainTileData>,
+    mut meshes: ResMut<Assets<Mesh>>,
+    mut river_materials: ResMut<Assets<MinimapRiverMaterial>>,
+) {
+    let Some(mesh) = river_lines_mesh(&map.0) else {
+        return;
+    };
+    commands.spawn((
+        MapScoped,
+        Mesh2d(meshes.add(mesh)),
+        MeshMaterial2d(river_materials.add(MinimapRiverMaterial {
+            params: MinimapRiverParams {
+                color: RIVER_COLOR.to_linear().to_vec4(),
+                map_size: Vec2::new(map.0.width as f32, map.0.height as f32),
+                hex_size: HEX_SIZE,
+            },
+            tile_data: tile_data.0.clone(),
+        })),
+        Transform::from_xyz(0.0, 0.0, RIVER_Z),
+        RenderLayers::layer(MINIMAP_LAYER),
+    ));
 }
 
 /// One line segment per river path edge. Rivers are generator-only, so the

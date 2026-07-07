@@ -15,8 +15,9 @@ use crate::menu::messages::{
 
 const MIN_MAP_EDGE: u32 = 8;
 const MAX_MAP_EDGE: u32 = 512;
-/// Multiple players arrive with the turn loop; for now a single human player.
-const PLAYER_COUNT: usize = 1;
+/// One human (player 0, the tracked player) plus AI-to-be opponents; all of
+/// them paintable in the editor's Borders tab.
+const PLAYER_COUNT: usize = 8;
 
 /// A queued "start a new game" command, consumed by [`apply_game_commands`].
 /// Inserted by the React `game.new` handler and by the dev autostart.

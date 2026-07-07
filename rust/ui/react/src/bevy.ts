@@ -10,8 +10,23 @@ import {
 } from "bevy-react";
 
 export type Climate = "Tropical" | "Savanna" | "Desert" | "Temperate" | "Tundra" | "Arctic";
-export type EditorMode = "Tile" | "Paint";
+export type EditorMode = "Tile" | "Paint" | "Borders";
+export type EditorPlayerInfo = { id: number, 
+/**
+ * The nation name — players have no name of their own.
+ */
+name: string, 
+/**
+ * `#rrggbb` nation colors, for the player swatches.
+ */
+primary: string, secondary: string, };
+export type EditorPlayers = { players: Array<EditorPlayerInfo>, };
 export type EditorRevealAll = Record<string, never>;
+export type EditorSetBordersBrush = { 
+/**
+ * Brush footprint: all tiles within `size - 1` hex steps of the cursor.
+ */
+size: number, player: number | null, };
 export type EditorSetBrush = { 
 /**
  * Brush footprint: all tiles within `size - 1` hex steps of the cursor.
@@ -66,6 +81,7 @@ export type SeaLevel = "None" | "Shallow" | "Deep";
 /** Every `emit` name and the payload type it carries. */
 export interface ReactMessages {
   "editor.revealAll": EditorRevealAll;
+  "editor.setBordersBrush": EditorSetBordersBrush;
   "editor.setBrush": EditorSetBrush;
   "editor.setEnabled": EditorSetEnabled;
   "editor.setFogOfWar": EditorSetFogOfWar;
@@ -80,6 +96,7 @@ export interface ReactMessages {
 
 /** Every `request` name and its request/response types. */
 export interface ReactRequests {
+  "editor.getPlayers": { request: null; response: EditorPlayers };
   "game.getState": { request: null; response: GameState };
   "minimap.getInfo": { request: null; response: MinimapInfo };
 }
@@ -131,7 +148,9 @@ export const bevy = {
   addEventListener: on,
   removeEventListener,
   editor: {
+    getPlayers(): Promise<EditorPlayers> { return request("editor.getPlayers", null); },
     revealAll(value: EditorRevealAll): void { emit("editor.revealAll", value); },
+    setBordersBrush(value: EditorSetBordersBrush): void { emit("editor.setBordersBrush", value); },
     setBrush(value: EditorSetBrush): void { emit("editor.setBrush", value); },
     setEnabled(value: EditorSetEnabled): void { emit("editor.setEnabled", value); },
     setFogOfWar(value: EditorSetFogOfWar): void { emit("editor.setFogOfWar", value); },

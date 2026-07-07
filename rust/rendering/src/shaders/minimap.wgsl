@@ -1,4 +1,5 @@
-// Flat-color minimap: containing hex -> palette color. Same hex lookup as
+// Flat-color minimap: containing hex -> palette color, or the owning
+// player's primary color for claimed territory. Same hex lookup as
 // terrain.wgsl, without domain warp, blending, or textures. Fog of war is
 // one-level, flat and hard-edged per hex, matching the minimap's simplified
 // style: explored tiles show their normal color, unexplored are black.
@@ -7,12 +8,15 @@
 
 struct MinimapParams {
     colors: array<vec4<f32>, 9>,
+    player_colors: array<vec4<f32>, 16>,
     map_size: vec2<f32>,
     hex_size: f32,
 }
 
 @group(2) @binding(0) var<uniform> params: MinimapParams;
 @group(2) @binding(1) var tile_data: texture_2d<u32>;
+// 0 = unowned, otherwise player index + 1.
+@group(2) @binding(2) var owner_data: texture_2d<u32>;
 
 const SQRT3: f32 = 1.7320508;
 const FLAG_MOUNTAINS: u32 = 8u;
@@ -45,9 +49,9 @@ fn axial_round(frac: vec2<f32>) -> vec2<i32> {
     return vec2<i32>(i32(rx), i32(rz));
 }
 
-// r = terrain id, g = flags, a = fog status; out of bounds clamps to the
-// nearest edge tile, matching the terrain shader.
-fn load_tile(axial: vec2<i32>) -> vec3<u32> {
+// r = terrain id, g = flags, a = fog status, plus the tile's owner; out of
+// bounds clamps to the nearest edge tile, matching the terrain shader.
+fn load_tile(axial: vec2<i32>) -> vec4<u32> {
     let col = clamp(
         axial.x + (axial.y - (axial.y & 1)) / 2,
         0,
@@ -55,7 +59,8 @@ fn load_tile(axial: vec2<i32>) -> vec3<u32> {
     );
     let row = clamp(axial.y, 0, i32(params.map_size.y) - 1);
     let texel = textureLoad(tile_data, vec2<i32>(col, row), 0);
-    return vec3<u32>(texel.r, texel.g, texel.a);
+    let owner = textureLoad(owner_data, vec2<i32>(col, row), 0).r;
+    return vec4<u32>(texel.r, texel.g, texel.a, owner);
 }
 
 @fragment
@@ -66,6 +71,13 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
     if tile.x > 1u && (tile.y & FLAG_MOUNTAINS) != 0u {
         color_id = MOUNTAIN_COLOR;
     }
-    let color = params.colors[color_id].rgb * f32(tile.z >= 1u);
+    var color = params.colors[color_id].rgb;
+    // Claimed LAND shows the owner instead of the terrain (explored tiles
+    // only — the fog factor below blacks out the rest anyway); owned water
+    // keeps its sea color so coastlines stay readable.
+    if tile.w != 0u && tile.x > 1u {
+        color = params.player_colors[min(tile.w - 1u, 15u)].rgb;
+    }
+    color *= f32(tile.z >= 1u);
     return vec4<f32>(color, 1.0);
 }

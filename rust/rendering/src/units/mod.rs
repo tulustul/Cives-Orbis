@@ -10,6 +10,7 @@ use std::collections::HashMap;
 
 use bevy::prelude::*;
 
+use crate::colors::player_color;
 use crate::layout::tile_center;
 use crate::{FogOfWarEnabled, MapScoped, SimState};
 pub use overlay::{UnitOverlayGizmos, configure_overlay_gizmos, draw_unit_overlay};
@@ -137,8 +138,4 @@ fn icon_appearance(definition_id: &str) -> (&'static str, Vec2) {
         warn!("no icon art for {definition_id}, using the settler icon");
     }
     (SETTLER_ICON_TEXTURE, SETTLER_ICON_SIZE)
-}
-
-fn player_color(hex: &str) -> Color {
-    Srgba::hex(hex).map(Color::Srgba).unwrap_or(Color::WHITE)
 }

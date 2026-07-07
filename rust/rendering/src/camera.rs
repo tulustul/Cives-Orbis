@@ -155,7 +155,7 @@ pub fn zoom(
     transform.translation += (offset * (old_scale - new_scale)).extend(0.0);
 }
 
-fn orthographic_scale(projection: &Projection) -> f32 {
+pub(crate) fn orthographic_scale(projection: &Projection) -> f32 {
     match projection {
         Projection::Orthographic(orthographic) => orthographic.scale,
         _ => 1.0,

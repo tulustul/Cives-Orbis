@@ -6,6 +6,8 @@ use bevy::render::render_resource::{AsBindGroup, ShaderType};
 use bevy::shader::ShaderRef;
 use bevy::sprite_render::Material2d;
 
+use crate::borders::MAX_PLAYERS;
+
 /// One palette entry per terrain id (0-7) plus mountains last; the shader
 /// hardcodes the same indices.
 pub const PALETTE_LEN: usize = 9;
@@ -14,6 +16,9 @@ pub const PALETTE_LEN: usize = 9;
 pub struct MinimapParams {
     /// Linear-space colors indexed by terrain id, mountains last.
     pub colors: [Vec4; PALETTE_LEN],
+    /// Linear primary color per player: owned explored tiles show it instead
+    /// of the terrain color (the TS minimap's politics coloring).
+    pub player_colors: [Vec4; MAX_PLAYERS],
     pub map_size: Vec2,
     pub hex_size: f32,
 }
@@ -24,6 +29,8 @@ pub struct MinimapMaterial {
     pub params: MinimapParams,
     #[texture(1, sample_type = "u_int")]
     pub tile_data: Handle<Image>,
+    #[texture(2, sample_type = "u_int")]
+    pub owner_data: Handle<Image>,
 }
 
 impl Material2d for MinimapMaterial {

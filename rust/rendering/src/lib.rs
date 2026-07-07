@@ -1,8 +1,11 @@
 //! Map and world rendering: draws `sim` state with Bevy (hex terrain, units,
 //! cities, fog of war, overlays).
 
+mod borders;
 mod camera;
+mod colors;
 mod decors;
+mod hex_drawer;
 mod layout;
 mod minimap;
 mod picking;
@@ -123,13 +126,16 @@ impl Plugin for MapRenderingPlugin {
         embedded_asset!(app, "shaders/terrain.wgsl");
         embedded_asset!(app, "shaders/river.wgsl");
         embedded_asset!(app, "shaders/quads.wgsl");
+        embedded_asset!(app, "shaders/borders.wgsl");
         embedded_asset!(app, "shaders/minimap.wgsl");
         embedded_asset!(app, "shaders/minimap_river.wgsl");
         load_shader_library!(app, "shaders/fog.wgsl");
+        load_shader_library!(app, "shaders/hex_drawer.wgsl");
         app.add_plugins((
             Material2dPlugin::<terrain::TerrainMaterial>::default(),
             Material2dPlugin::<rivers::RiverMaterial>::default(),
             Material2dPlugin::<quads::QuadsMaterial>::default(),
+            Material2dPlugin::<borders::BordersMaterial>::default(),
             Material2dPlugin::<minimap::MinimapMaterial>::default(),
             Material2dPlugin::<minimap::MinimapRiverMaterial>::default(),
         ));
@@ -144,6 +150,7 @@ impl Plugin for MapRenderingPlugin {
         app.init_resource::<PlannedPath>();
         app.init_resource::<EditorActive>();
         app.init_resource::<FogOfWarEnabled>();
+        app.init_resource::<borders::BordersLayer>();
         app.init_gizmo_group::<units::UnitOverlayGizmos>();
         app.add_systems(
             Startup,
@@ -159,8 +166,10 @@ impl Plugin for MapRenderingPlugin {
             Update,
             (
                 terrain::create_tile_data,
+                borders::create_owner_data,
                 (
                     minimap::setup,
+                    minimap::spawn_rivers,
                     rivers::spawn_rivers,
                     (quads::setup, decors::spawn_decors).chain(),
                     units::spawn_units,
@@ -213,6 +222,24 @@ impl Plugin for MapRenderingPlugin {
             )
                 .run_if(resource_exists::<QuadStore>),
         );
+        app.add_systems(
+            Update,
+            (
+                // After QuadProducersSet so the editor's borders painting
+                // (before that set, in `ui`) lands the same frame.
+                borders::refresh_borders
+                    .after(QuadProducersSet)
+                    .run_if(resource_exists::<SimState>)
+                    .run_if(resource_exists::<WorldMap>)
+                    .run_if(resource_exists::<TerrainTileData>),
+                borders::apply_owners
+                    .after(QuadProducersSet)
+                    .run_if(resource_exists::<SimState>)
+                    .run_if(resource_exists::<WorldMap>)
+                    .run_if(resource_exists::<borders::OwnerTileData>),
+                borders::update_borders_zoom.after(WorldInputSet),
+            ),
+        );
     }
 }
 
@@ -231,12 +258,14 @@ pub fn clear_map_scene(world: &mut World) {
     world.remove_resource::<WorldMap>();
     world.remove_resource::<SimState>();
     world.remove_resource::<TerrainTileData>();
+    world.remove_resource::<borders::OwnerTileData>();
     world.remove_resource::<QuadStore>();
     world.remove_resource::<quads::QuadChunkRenderState>();
     if let Some(mut assets) = world.get_resource_mut::<terrain::TerrainAssets>() {
         assets.built = false;
     }
     world.insert_resource(decors::DecorQuads::default());
+    world.insert_resource(borders::BordersLayer::default());
     world.insert_resource(HoveredTile::default());
     world.insert_resource(HighlightedTiles::default());
     world.insert_resource(SelectedUnit::default());

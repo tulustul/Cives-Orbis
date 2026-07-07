@@ -19,6 +19,11 @@ pub struct GameState {
     pub units: Vec<Unit>,
     /// Current turn number, starting at 1 (TS `game.turn`).
     pub turn: u32,
+    /// Tile ownership, x-major like `MapData` (`index = x * height + y`);
+    /// sized by `new_game`, empty for stateless editor maps.
+    pub tile_owners: Vec<Option<PlayerId>>,
+    /// Map height backing `tile_owners` indexing.
+    pub(crate) map_height: u32,
     next_unit_id: u32,
 }
 
@@ -28,6 +33,8 @@ impl Default for GameState {
             players: Vec::new(),
             units: Vec::new(),
             turn: 1,
+            tile_owners: Vec::new(),
+            map_height: 0,
             next_unit_id: 0,
         }
     }
@@ -40,7 +47,11 @@ impl GameState {
     /// players; zero is valid.
     pub fn new_game(seed: u64, map: &data::MapData, starting_tiles: &[(u32, u32)]) -> GameState {
         let mut rng = Pcg64Mcg::seed_from_u64(seed ^ NATION_PICK_SALT);
-        let mut state = GameState::default();
+        let mut state = GameState {
+            tile_owners: vec![None; (map.width * map.height) as usize],
+            map_height: map.height,
+            ..GameState::default()
+        };
         let mut available: Vec<&data::Nation> = data::nations().iter().collect();
         for &tile in starting_tiles {
             if available.is_empty() {

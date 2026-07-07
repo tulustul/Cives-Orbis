@@ -15,6 +15,8 @@ pub fn register_bindings(app: &mut App) {
     app.add_react_handler(on_set_mode);
     app.add_react_handler(on_set_enabled);
     app.add_react_handler(on_set_brush);
+    app.add_react_handler(on_set_borders_brush);
+    app.add_react_request_handler(on_get_players);
     app.add_react_handler(on_update_tile);
     app.add_react_handler(on_reveal_all);
     app.add_react_handler(on_set_fog_of_war);
@@ -31,7 +33,7 @@ pub fn add_editor_systems(app: &mut App) {
                 .before(WorldInputSet),
             // Before QuadProducersSet so a paint stroke's decor refresh and
             // rebake land in the same frame.
-            (update_highlight, paint, select)
+            (update_highlight, paint, paint_borders, select)
                 .chain()
                 .after(WorldInputSet)
                 .before(QuadProducersSet)

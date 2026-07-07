@@ -5,6 +5,7 @@ mod movement;
 mod pathfinding;
 mod player;
 mod state;
+mod territory;
 mod unit;
 mod visibility;
 

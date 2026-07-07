@@ -4,7 +4,7 @@
 use std::collections::HashSet;
 
 use bevy::prelude::*;
-use bevy_react::{PointerCapture, ReactEvents};
+use bevy_react::{PointerCapture, ReactEvents, Request};
 use data::{MapData, TileData};
 use rendering::{
     FogOfWarEnabled, HighlightedTiles, HoveredTile, MapEdited, SimState, WorldMap,
@@ -12,8 +12,9 @@ use rendering::{
 };
 
 use crate::editor::messages::{
-    EditorMode, EditorRevealAll, EditorSetBrush, EditorSetEnabled, EditorSetFogOfWar,
-    EditorSetMode, EditorTileSelected, EditorUpdateTile,
+    EditorGetPlayers, EditorMode, EditorPlayerInfo, EditorPlayers, EditorRevealAll,
+    EditorSetBordersBrush, EditorSetBrush, EditorSetEnabled, EditorSetFogOfWar, EditorSetMode,
+    EditorTileSelected, EditorUpdateTile,
 };
 
 #[derive(Resource)]
@@ -23,6 +24,7 @@ pub struct EditorState {
     pub enabled: bool,
     pub mode: EditorMode,
     pub brush: EditorSetBrush,
+    pub borders_brush: EditorSetBordersBrush,
     pub selected: Option<(u32, u32)>,
 }
 
@@ -32,6 +34,7 @@ impl Default for EditorState {
             enabled: false,
             mode: EditorMode::Tile,
             brush: EditorSetBrush::default(),
+            borders_brush: EditorSetBordersBrush::default(),
             selected: None,
         }
     }
@@ -84,6 +87,12 @@ pub fn update_highlight(
                 next.extend(
                     map.0
                         .tiles_in_range(x, y, state.brush.size.saturating_sub(1)),
+                );
+            }
+            EditorMode::Borders => {
+                next.extend(
+                    map.0
+                        .tiles_in_range(x, y, state.borders_brush.size.saturating_sub(1)),
                 );
             }
             EditorMode::Tile => {
@@ -151,6 +160,52 @@ pub fn paint(
     edited.write(MapEdited { tiles });
 }
 
+/// Left-button territory painting in Borders mode, with the same stamp dedup
+/// as [`paint`]. Writes sim ownership; the `ResMut` write is what triggers the
+/// borders-layer refresh via change detection.
+pub fn paint_borders(
+    buttons: Res<ButtonInput<MouseButton>>,
+    state: Res<EditorState>,
+    hovered: Res<HoveredTile>,
+    blocked: Res<WorldPointerBlocked>,
+    map: Res<WorldMap>,
+    sim: Option<ResMut<SimState>>,
+    mut last_stamp: Local<Option<(u32, u32)>>,
+) {
+    let painting = buttons.pressed(MouseButton::Left) || buttons.just_pressed(MouseButton::Left);
+    if !state.enabled || state.mode != EditorMode::Borders || blocked.0 || !painting {
+        *last_stamp = None;
+        return;
+    }
+    let Some((x, y)) = hovered.0 else {
+        *last_stamp = None;
+        return;
+    };
+    if *last_stamp == Some((x, y)) {
+        return;
+    }
+    *last_stamp = Some((x, y));
+
+    let Some(mut sim) = sim else {
+        return;
+    };
+    let owner = state
+        .borders_brush
+        .player
+        .filter(|&player| (player as usize) < sim.0.players.len())
+        .map(sim::PlayerId);
+    // A selection that doesn't resolve to a player must not silently erase.
+    if state.borders_brush.player.is_some() && owner.is_none() {
+        return;
+    }
+    for (tx, ty) in map
+        .0
+        .tiles_in_range(x, y, state.borders_brush.size.saturating_sub(1))
+    {
+        sim.0.set_tile_owner(tx, ty, owner);
+    }
+}
+
 /// Left-click tile selection in Tile mode; pushes the tile's values to React.
 pub fn select(
     buttons: Res<ButtonInput<MouseButton>>,
@@ -203,6 +258,41 @@ pub fn on_set_enabled(
 
 pub fn on_set_brush(message: On<EditorSetBrush>, mut state: ResMut<EditorState>) {
     state.brush = message.event().clone();
+}
+
+pub fn on_set_borders_brush(
+    message: On<EditorSetBordersBrush>,
+    mut state: ResMut<EditorState>,
+) {
+    state.borders_brush = message.event().clone();
+}
+
+/// The player roster for the Borders tab. A mount can race game teardown;
+/// answer an empty roster so the promise settles.
+pub fn on_get_players(request: On<Request<EditorGetPlayers>>, sim: Option<Res<SimState>>) {
+    let players = sim
+        .map(|sim| {
+            sim.0
+                .players
+                .iter()
+                .map(|player| EditorPlayerInfo {
+                    id: player.id.0,
+                    name: nation_name(&player.nation_id),
+                    primary: player.primary_color.clone(),
+                    secondary: player.secondary_color.clone(),
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    request.respond(EditorPlayers { players });
+}
+
+fn nation_name(nation_id: &str) -> String {
+    data::nations()
+        .iter()
+        .find(|nation| nation.id == nation_id)
+        .map(|nation| nation.name.clone())
+        .unwrap_or_else(|| nation_id.to_string())
 }
 
 /// Reveals the whole map (explored, not visible). The `ResMut` write is what

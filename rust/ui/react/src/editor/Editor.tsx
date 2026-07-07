@@ -1,16 +1,18 @@
-// The map editor panel: Tile / Tiles painter tabs. The active tab doubles as
-// the Bevy-side editor mode (select vs paint).
+// The map editor panel: Tile / Tiles painter / Borders tabs. The active tab
+// doubles as the Bevy-side editor mode (select vs paint vs borders).
 
 import { useState } from "react";
 import { BevyStyle } from "bevy-react/jsx";
 import { bevy, EditorMode } from "../bevy";
 import { useEditorStore } from "../store/editorStore";
+import { BordersPainter } from "./BordersPainter";
 import { TileEditor } from "./TileEditor";
 import { TilesPainter } from "./TilesPainter";
 
 const TABS: { mode: EditorMode; label: string }[] = [
   { mode: "Tile", label: "Tile" },
   { mode: "Paint", label: "Tiles painter" },
+  { mode: "Borders", label: "Borders" },
 ];
 
 export function Editor() {
@@ -38,7 +40,13 @@ export function Editor() {
           </button>
         ))}
       </node>
-      {tab === "Tile" ? <TileEditor /> : <TilesPainter />}
+      {tab === "Tile" ? (
+        <TileEditor />
+      ) : tab === "Paint" ? (
+        <TilesPainter />
+      ) : (
+        <BordersPainter />
+      )}
       <node style={fogRowStyle}>
         <button
           style={fogEnabled ? activeTabStyle : tabStyle}

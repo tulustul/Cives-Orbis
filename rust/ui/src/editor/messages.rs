@@ -2,14 +2,18 @@
 //!
 //! `river_parts` is deliberately absent: rivers are generator-only for now.
 
-use bevy_react::{react_event, react_message};
+use bevy_react::{react_event, react_message, react_request};
 use data::{Climate, LandForm, SeaLevel};
+use serde::Serialize;
+use ts_rs::TS;
 
-/// Which editor tab drives map clicks: selecting a single tile or painting.
+/// Which editor tab drives map clicks: selecting a single tile, painting
+/// terrain, or painting player borders.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Deserialize, ts_rs::TS)]
 pub enum EditorMode {
     Tile,
     Paint,
+    Borders,
 }
 
 #[react_message(name = "editor.setMode")]
@@ -57,6 +61,49 @@ impl Default for EditorSetBrush {
             wetlands: None,
         }
     }
+}
+
+/// Brush settings for the borders painter. `player: None` erases ownership.
+#[react_message(name = "editor.setBordersBrush")]
+#[derive(Debug, Clone, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct EditorSetBordersBrush {
+    /// Brush footprint: all tiles within `size - 1` hex steps of the cursor.
+    pub size: u32,
+    #[serde(default)]
+    pub player: Option<u32>,
+}
+
+impl Default for EditorSetBordersBrush {
+    fn default() -> Self {
+        Self {
+            size: 1,
+            player: None,
+        }
+    }
+}
+
+/// React asks for the player roster when the Borders tab mounts (players are
+/// static per game). Empty without a simulation.
+#[react_request(name = "editor.getPlayers", response = EditorPlayers)]
+pub struct EditorGetPlayers;
+
+/// Reply to [`EditorGetPlayers`].
+#[derive(Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct EditorPlayers {
+    pub players: Vec<EditorPlayerInfo>,
+}
+
+#[derive(Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct EditorPlayerInfo {
+    pub id: u32,
+    /// The nation name — players have no name of their own.
+    pub name: String,
+    /// `#rrggbb` nation colors, for the player swatches.
+    pub primary: String,
+    pub secondary: String,
 }
 
 /// Marks the whole map explored for every player (the TS editor "Reveal
