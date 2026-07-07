@@ -9,7 +9,8 @@ use rendering::{SimState, WorldMap, WorldMapCreated, clear_map_scene};
 
 use crate::editor::EditorState;
 use crate::menu::messages::{
-    GameDestroy, GameGetState, GameNew, GameQuit, GameState, GameStateChanged,
+    GameDestroy, GameGetState, GameNew, GameNextTurn, GameQuit, GameState, GameStateChanged,
+    GameTurnChanged,
 };
 
 const MIN_MAP_EDGE: u32 = 8;
@@ -47,10 +48,29 @@ pub fn on_quit(_message: On<GameQuit>, mut exit: MessageWriter<AppExit>) {
     exit.write(AppExit::Success);
 }
 
-pub fn on_get_state(request: On<Request<GameGetState>>, map: Option<Res<WorldMap>>) {
+pub fn on_get_state(
+    request: On<Request<GameGetState>>,
+    map: Option<Res<WorldMap>>,
+    sim: Option<Res<SimState>>,
+) {
     request.respond(GameState {
         running: map.is_some(),
+        turn: sim.map(|sim| sim.0.turn),
     });
+}
+
+/// Ends the turn and pushes the new turn number to React.
+pub fn on_next_turn(
+    _message: On<GameNextTurn>,
+    map: Option<Res<WorldMap>>,
+    sim: Option<ResMut<SimState>>,
+    events: ReactEvents,
+) {
+    let (Some(map), Some(mut sim)) = (map, sim) else {
+        return;
+    };
+    sim.0.next_turn(&map.0);
+    events.send(&GameTurnChanged { turn: sim.0.turn });
 }
 
 /// The single lifecycle driver. Destroy and create never happen in the same

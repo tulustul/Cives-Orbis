@@ -1,7 +1,8 @@
 import { useEffect } from "react";
 import { BevyStyle } from "bevy-react/jsx";
 import { bevy } from "./bevy";
-import { EditorToggle } from "./editor/EditorToggle";
+import { TopBar } from "./game/TopBar";
+import { TurnToast } from "./game/TurnToast";
 import { MainMenu } from "./menu/MainMenu";
 import { Minimap } from "./minimap/Minimap";
 import { useMenuStore } from "./store/menuStore";
@@ -21,6 +22,14 @@ export function App() {
       if (event.key === "Escape" && !event.repeat) {
         toggle();
       }
+      // Enter/Tab end the turn (TS map-context keybinding), but not while
+      // the menu is open.
+      if ((event.key === "Enter" || event.key === "Tab") && !event.repeat) {
+        const { open, gameRunning } = useMenuStore.getState();
+        if (gameRunning && !open) {
+          bevy.game.nextTurn({});
+        }
+      }
     });
     bevy.game.getState().then(({ running }) => setGameRunning(running));
     return () => {
@@ -36,7 +45,8 @@ export function App() {
           aspect for the new map. */}
       {gameRunning && (
         <>
-          <EditorToggle />
+          <TopBar />
+          <TurnToast />
           <Minimap />
         </>
       )}

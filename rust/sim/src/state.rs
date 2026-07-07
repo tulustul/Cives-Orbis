@@ -11,11 +11,24 @@ const NATION_PICK_SALT: u64 = 0x0A71_0000_D1CE;
 
 const SETTLER_ID: &str = "unit_settler";
 
-#[derive(Debug, Default)]
+#[derive(Debug)]
 pub struct GameState {
     pub players: Vec<Player>,
     pub units: Vec<Unit>,
+    /// Current turn number, starting at 1 (TS `game.turn`).
+    pub turn: u32,
     next_unit_id: u32,
+}
+
+impl Default for GameState {
+    fn default() -> Self {
+        Self {
+            players: Vec::new(),
+            units: Vec::new(),
+            turn: 1,
+            next_unit_id: 0,
+        }
+    }
 }
 
 impl GameState {
@@ -77,6 +90,20 @@ impl GameState {
     pub fn unit_mut(&mut self, id: UnitId) -> Option<&mut Unit> {
         self.units.iter_mut().find(|unit| unit.id == id)
     }
+
+    /// Ends the current turn: continues every unit's stored path with its
+    /// remaining AP (the TS `moveAllUnits` — continuation runs BEFORE the
+    /// refill), then refills action points and advances the turn counter.
+    pub fn next_turn(&mut self, map: &data::MapData) {
+        let ids: Vec<UnitId> = self.units.iter().map(|unit| unit.id).collect();
+        for id in ids {
+            self.move_along_path(id, map);
+        }
+        for unit in &mut self.units {
+            unit.ap_half_left = unit.max_ap_half();
+        }
+        self.turn += 1;
+    }
 }
 
 #[cfg(test)]
@@ -115,5 +142,46 @@ mod tests {
         let state = GameState::new_game(1, &[]);
         assert!(state.players.is_empty());
         assert!(state.units.is_empty());
+        assert_eq!(state.turn, 1);
+    }
+
+    #[test]
+    fn next_turn_continues_stored_paths_and_refills() {
+        let map = crate::movement::tests::land_map(12, 5);
+        let mut state = GameState::new_game(7, &[(2, 2)]);
+        let unit_id = state.units[0].id;
+        let path = crate::find_path(&map, &state.units[0], (8, 2)).unwrap();
+        state.units[0].path = Some(path);
+
+        // Turn 1: the stored path is walked with the current (full) AP.
+        state.next_turn(&map);
+        assert_eq!(state.turn, 2);
+        assert_eq!(state.units[0].tile, (4, 2));
+        assert_eq!(state.units[0].ap_half_left, state.units[0].max_ap_half());
+        assert!(state.units[0].path.is_some());
+
+        // Following turns keep walking until the destination.
+        state.next_turn(&map);
+        assert_eq!(state.units[0].tile, (6, 2));
+        state.next_turn(&map);
+        assert_eq!(state.units[0].tile, (8, 2));
+        assert!(state.units[0].path.is_none());
+
+        // Further turns leave the unit in place.
+        state.next_turn(&map);
+        assert_eq!(state.units[0].tile, (8, 2));
+        assert_eq!(state.turn, 5);
+        assert_eq!(state.unit(unit_id).unwrap().tile, (8, 2));
+    }
+
+    #[test]
+    fn next_turn_refills_units_without_paths() {
+        let map = crate::movement::tests::land_map(8, 5);
+        let mut state = GameState::new_game(7, &[(2, 2)]);
+        state.units[0].ap_half_left = 0;
+        state.next_turn(&map);
+        assert_eq!(state.units[0].tile, (2, 2));
+        assert_eq!(state.units[0].ap_half_left, state.units[0].max_ap_half());
+        assert_eq!(state.turn, 2);
     }
 }

@@ -15,8 +15,10 @@ pub fn register_bindings(app: &mut App) {
     app.add_react_handler(on_new_game);
     app.add_react_handler(on_destroy);
     app.add_react_handler(on_quit);
+    app.add_react_handler(on_next_turn);
     app.add_react_request_handler(on_get_state);
     app.add_react_event::<GameStateChanged>();
+    app.add_react_event::<GameTurnChanged>();
 }
 
 pub fn add_menu_systems(app: &mut App) {

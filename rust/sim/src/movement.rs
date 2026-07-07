@@ -81,7 +81,7 @@ impl GameState {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use data::TileDirection;
 

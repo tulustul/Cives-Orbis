@@ -22,6 +22,18 @@ pub struct GameDestroy {}
 #[react_message(name = "game.quit")]
 pub struct GameQuit {}
 
+/// End the current turn: stored unit paths continue, action points refill,
+/// the turn counter advances.
+#[react_message(name = "game.nextTurn")]
+pub struct GameNextTurn {}
+
+/// Pushed after every turn advance.
+#[react_event(name = "game.turnChanged")]
+#[serde(rename_all = "camelCase")]
+pub struct GameTurnChanged {
+    pub turn: u32,
+}
+
 /// Pushed whenever a game is created or destroyed.
 #[react_event(name = "game.stateChanged")]
 #[serde(rename_all = "camelCase")]
@@ -40,4 +52,6 @@ pub struct GameGetState;
 #[serde(rename_all = "camelCase")]
 pub struct GameState {
     pub running: bool,
+    /// Current turn number; `None` while no game runs.
+    pub turn: Option<u32>,
 }

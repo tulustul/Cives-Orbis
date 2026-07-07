@@ -22,9 +22,15 @@ export type EditorTileSelected = { x: number, y: number, seaLevel: SeaLevel, lan
 export type EditorUpdateTile = { x: number, y: number, seaLevel: SeaLevel | null, landForm: LandForm | null, climate: Climate | null, forest: boolean | null, wetlands: boolean | null, };
 export type GameDestroy = Record<string, never>;
 export type GameNew = { width: number, height: number, seaLevel: number, };
+export type GameNextTurn = Record<string, never>;
 export type GameQuit = Record<string, never>;
-export type GameState = { running: boolean, };
+export type GameState = { running: boolean, 
+/**
+ * Current turn number; `None` while no game runs.
+ */
+turn: number | null, };
 export type GameStateChanged = { running: boolean, };
+export type GameTurnChanged = { turn: number, };
 export type KeyDown = KeyboardEventData;
 export type KeyUp = KeyboardEventData;
 export type KeyboardEventData = { 
@@ -63,6 +69,7 @@ export interface ReactMessages {
   "editor.updateTile": EditorUpdateTile;
   "game.destroy": GameDestroy;
   "game.new": GameNew;
+  "game.nextTurn": GameNextTurn;
   "game.quit": GameQuit;
   "minimap.pan": MinimapPan;
 }
@@ -77,6 +84,7 @@ export interface ReactRequests {
 export interface ReactEvents {
   "editor.tileSelected": EditorTileSelected;
   "game.stateChanged": GameStateChanged;
+  "game.turnChanged": GameTurnChanged;
   keyDown: KeyDown;
   keyUp: KeyUp;
 }
@@ -128,6 +136,7 @@ export const bevy = {
     destroy(value: GameDestroy): void { emit("game.destroy", value); },
     getState(): Promise<GameState> { return request("game.getState", null); },
     new(value: GameNew): void { emit("game.new", value); },
+    nextTurn(value: GameNextTurn): void { emit("game.nextTurn", value); },
     quit(value: GameQuit): void { emit("game.quit", value); },
   },
   minimap: {
