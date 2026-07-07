@@ -1,0 +1,141 @@
+{
+  "$schema": "./schemas/Units.schema.json",
+  "items": [
+    {
+      "id": "unit_settler",
+      "name": "Settler",
+      "traits": ["land", "settler"],
+      "actionPoints": 2,
+      "strength": 0,
+      "actions": ["foundCity"],
+      "productionCost": 50,
+      "capacity": 0,
+      "supplyRange": 0,
+      "strongRequirements": [],
+      "weakRequirements": [
+        { "type": "city.haveBuilding", "building": "building_granary" },
+        { "type": "city.size", "size": 3 }
+      ]
+    },
+    {
+      "id": "unit_worker",
+      "name": "Worker",
+      "traits": ["land", "worker"],
+      "actionPoints": 2,
+      "strength": 0,
+      "actions": [
+        "buildRoad",
+        "buildFarm",
+        "buildMine",
+        "buildLumbermill",
+        "buildQuarry",
+        "buildClayPit",
+        "buildCottage",
+        "buildHuntingGround",
+        "buildIrrigation",
+        "buildPlantation",
+        "buildPasture"
+      ],
+      "productionCost": 20,
+      "capacity": 0,
+      "supplyRange": 0,
+      "strongRequirements": [],
+      "weakRequirements": [{ "type": "city.size", "size": 2 }]
+    },
+    {
+      "id": "unit_scout",
+      "name": "Scout",
+      "traits": ["land", "explorer"],
+      "actionPoints": 3,
+      "strength": 2,
+      "actions": [],
+      "productionCost": 10,
+      "capacity": 0,
+      "supplyRange": 0,
+      "strongRequirements": [],
+      "weakRequirements": []
+    },
+    {
+      "id": "unit_warrior",
+      "name": "Warrior",
+      "traits": ["land", "military"],
+      "actionPoints": 2,
+      "strength": 5,
+      "actions": [],
+      "productionCost": 20,
+      "capacity": 0,
+      "supplyRange": 0,
+      "strongRequirements": [],
+      "weakRequirements": []
+    },
+    {
+      "id": "unit_spearman",
+      "name": "Spearman",
+      "traits": ["land", "military"],
+      "actionPoints": 2,
+      "strength": 8,
+      "actions": [],
+      "productionCost": 40,
+      "capacity": 0,
+      "supplyRange": 0,
+      "strongRequirements": [],
+      "weakRequirements": []
+    },
+    {
+      "id": "unit_swordsman",
+      "name": "Swordsman",
+      "traits": ["land", "military"],
+      "actionPoints": 2,
+      "strength": 12,
+      "actions": [],
+      "productionCost": 60,
+      "capacity": 0,
+      "supplyRange": 0,
+      "strongRequirements": [],
+      "weakRequirements": []
+    },
+    {
+      "id": "unit_uber_warrior",
+      "name": "Uber Warrior",
+      "traits": ["land", "military"],
+      "actionPoints": 5,
+      "strength": 50,
+      "actions": [],
+      "productionCost": 6000,
+      "capacity": 0,
+      "supplyRange": 0,
+      "strongRequirements": [],
+      "weakRequirements": []
+    },
+    {
+      "id": "unit_tireme",
+      "name": "Tireme",
+      "traits": ["naval", "military", "explorer"],
+      "actionPoints": 3,
+      "strength": 5,
+      "actions": [],
+      "productionCost": 50,
+      "capacity": 0,
+      "supplyRange": 0,
+      "strongRequirements": [{ "type": "city.isCoastline" }],
+      "weakRequirements": [
+        { "type": "city.needDistrict", "district": "district_port" }
+      ]
+    },
+    {
+      "id": "unit_galley",
+      "name": "Galley",
+      "traits": ["naval", "military", "transport"],
+      "actionPoints": 3,
+      "strength": 3,
+      "actions": [],
+      "productionCost": 50,
+      "capacity": 2,
+      "supplyRange": 0,
+      "strongRequirements": [{ "type": "city.isCoastline" }],
+      "weakRequirements": [
+        { "type": "city.needDistrict", "district": "district_port" }
+      ]
+    }
+  ]
+}

@@ -2,8 +2,8 @@ use bevy::input::mouse::{MouseMotion, MouseWheel};
 use bevy::prelude::*;
 use data::MapData;
 
-use crate::layout::{HEX_SIZE, SQRT3, map_bounds};
-use crate::{WorldMap, WorldPointerBlocked};
+use crate::layout::{HEX_SIZE, SQRT3, map_bounds, tile_center};
+use crate::{SimState, WorldMap, WorldPointerBlocked};
 
 /// The camera looking at the world in the primary window, as opposed to
 /// auxiliary cameras rendering into textures (e.g. the minimap).
@@ -33,15 +33,23 @@ pub fn setup(mut commands: Commands) {
     commands.spawn((Camera2d, MainCamera));
 }
 
-/// Centers the camera on the freshly created map at the default zoom.
+/// Centers the camera on the freshly created map at the default zoom — on
+/// the player's starting unit when a simulation is running, on the map center
+/// otherwise (editor-only maps).
 pub fn frame_map(
     map: Res<WorldMap>,
+    sim: Option<Res<SimState>>,
     window: Single<&Window>,
     camera: Single<(&mut Transform, &mut Projection), With<MainCamera>>,
 ) {
     let bounds = map_bounds(&map.0);
+    let focus = sim
+        .as_ref()
+        .and_then(|sim| sim.0.units.first())
+        .map(|unit| tile_center(unit.tile.0, unit.tile.1))
+        .unwrap_or_else(|| bounds.center());
     let scale = DEFAULT_VIEW_HEXES * SQRT3 * HEX_SIZE / window.width();
-    let (center, scale) = dev_view_override().unwrap_or((bounds.center(), scale));
+    let (center, scale) = dev_view_override().unwrap_or((focus, scale));
     let (mut transform, mut projection) = camera.into_inner();
     if let Projection::Orthographic(orthographic) = &mut *projection {
         orthographic.scale = scale.clamp(MIN_SCALE, max_scale(&map.0, &window));

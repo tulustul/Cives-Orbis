@@ -9,6 +9,7 @@ mod picking;
 mod quads;
 mod rivers;
 mod terrain;
+mod units;
 
 use std::collections::HashSet;
 
@@ -22,9 +23,16 @@ pub use layout::*;
 pub use minimap::MINIMAP_LAYER;
 pub use quads::{DecorLayer, QuadId, QuadProducersSet, QuadStore, StaticQuad};
 use terrain::TerrainTileData;
+pub use units::UnitSprite;
 
 #[derive(Resource)]
 pub struct WorldMap(pub MapData);
+
+/// The running simulation, read by rendering. Created by the game lifecycle
+/// in `ui` alongside [`WorldMap`]; removed by [`clear_map_scene`]. Absent for
+/// editor-only maps.
+#[derive(Resource)]
+pub struct SimState(pub sim::GameState);
 
 /// Fired once right after a fresh `WorldMap` resource is inserted. Systems in
 /// [`MapSetupSet`] build the map-sized scene from it the same frame.
@@ -105,6 +113,7 @@ impl Plugin for MapRenderingPlugin {
                 (terrain::create_tile_data, minimap::setup).chain(),
                 rivers::spawn_rivers,
                 (quads::setup, decors::spawn_decors).chain(),
+                units::spawn_units,
                 camera::frame_map,
             )
                 .in_set(MapSetupSet)
@@ -157,6 +166,7 @@ pub fn clear_map_scene(world: &mut World) {
         world.despawn(entity);
     }
     world.remove_resource::<WorldMap>();
+    world.remove_resource::<SimState>();
     world.remove_resource::<TerrainTileData>();
     world.remove_resource::<QuadStore>();
     world.remove_resource::<quads::QuadChunkRenderState>();

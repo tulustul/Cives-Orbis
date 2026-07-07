@@ -5,7 +5,7 @@
 use bevy::prelude::*;
 use bevy_react::{ReactEvents, Request};
 use map_generation::{GeneratorOptions, generate_map};
-use rendering::{WorldMap, WorldMapCreated, clear_map_scene};
+use rendering::{SimState, WorldMap, WorldMapCreated, clear_map_scene};
 
 use crate::editor::EditorState;
 use crate::menu::messages::{
@@ -14,6 +14,8 @@ use crate::menu::messages::{
 
 const MIN_MAP_EDGE: u32 = 8;
 const MAX_MAP_EDGE: u32 = 512;
+/// Multiple players arrive with the turn loop; for now a single human player.
+const PLAYER_COUNT: usize = 1;
 
 /// A queued "start a new game" command, consumed by [`apply_game_commands`].
 /// Inserted by the React `game.new` handler and by the dev autostart.
@@ -75,6 +77,12 @@ pub fn apply_game_commands(world: &mut World) {
         sea_level: request.sea_level,
         ..Default::default()
     });
+    let starting = map_generation::generate_starting_locations(&map, PLAYER_COUNT, seed);
+    let state = sim::GameState::new_game(seed, &starting);
+    for (player, unit) in state.players.iter().zip(&state.units) {
+        println!("player nation: {}, start: {:?}", player.nation_id, unit.tile);
+    }
+    world.insert_resource(SimState(state));
     world.insert_resource(WorldMap(map));
     world.write_message(WorldMapCreated);
 }

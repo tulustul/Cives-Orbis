@@ -5391,6 +5391,8 @@ version = "0.1.0"
 dependencies = [
  "data",
  "hexx",
+ "rand 0.9.4",
+ "rand_pcg",
 ]
 
 [[package]]

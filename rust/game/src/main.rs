@@ -61,6 +61,7 @@ fn main() {
             (
                 spawn_render_passes_overlay,
                 cascade_overlay_windows,
+                hide_diagnostics_overlays_by_default,
                 toggle_diagnostics_overlays,
                 dev_screenshot,
             ),
@@ -175,6 +176,20 @@ fn cascade_overlay_windows(
         node.left = Val::Px(OVERLAY_CASCADE_OFFSET + *index * OVERLAY_CASCADE_STEP);
         node.top = Val::Px(OVERLAY_CASCADE_OFFSET + *index * OVERLAY_CASCADE_STEP);
         *index += 1.0;
+    }
+}
+
+/// The diagnostics windows start hidden — F3 shows them. CIVES_DIAG keeps
+/// them visible from the start (perf numbers in CIVES_SCREENSHOT captures,
+/// where F3 isn't available).
+fn hide_diagnostics_overlays_by_default(
+    mut planes: Query<&mut Visibility, Added<DiagnosticsOverlayPlane>>,
+) {
+    if std::env::var("CIVES_DIAG").is_ok() {
+        return;
+    }
+    for mut visibility in &mut planes {
+        *visibility = Visibility::Hidden;
     }
 }
 

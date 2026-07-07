@@ -1,0 +1,92 @@
+//! Unit sprites: a badge tinted the player's primary color behind the unit
+//! icon tinted the secondary color, both centered on the unit's tile (the TS
+//! `unitsDrawer` composition). Units are dynamic — they move — so unlike the
+//! static decors they are regular sprite entities, not QuadStore quads;
+//! moving one later is a `Transform` update on its [`UnitSprite`] root.
+
+use bevy::prelude::*;
+
+use crate::layout::tile_center;
+use crate::{MapScoped, SimState};
+
+/// Units draw above every baked quad chunk (`QUADS_Z_BASE` = 10 plus the
+/// y-sort term stays under ~12 on the largest maps), like the TS units layer
+/// floating over the map.
+const UNIT_Z: f32 = 20.0;
+/// The icon child sits in front of its badge.
+const ICON_Z_OFFSET: f32 = 0.1;
+/// The art is authored against 256px tiles and a hex is ≈256 world units
+/// wide, so source pixels map 1:1 to world units.
+const UNIT_SCALE: f32 = 1.0;
+const BADGE_SIZE: Vec2 = Vec2::new(90.0, 99.0);
+const SETTLER_ICON_SIZE: Vec2 = Vec2::new(52.0, 65.0);
+
+const CIVILIAN_BADGE_TEXTURE: &str = "textures/units/unit-background-civilian.ktx2";
+const SETTLER_ICON_TEXTURE: &str = "textures/units/unit-settler.ktx2";
+
+/// The sim unit this sprite hierarchy renders. On the root entity; the badge
+/// and icon sprites are its children.
+#[derive(Component)]
+pub struct UnitSprite(pub sim::UnitId);
+
+pub fn spawn_units(
+    sim: Option<Res<SimState>>,
+    asset_server: Res<AssetServer>,
+    mut commands: Commands,
+) {
+    // Editor-only maps may have no simulation behind them.
+    let Some(sim) = sim else {
+        return;
+    };
+    for unit in &sim.0.units {
+        let player = sim.0.player(unit.player);
+        let (icon_texture, icon_size) = icon_appearance(&unit.definition_id);
+        commands
+            .spawn((
+                UnitSprite(unit.id),
+                MapScoped,
+                Transform::from_translation(
+                    tile_center(unit.tile.0, unit.tile.1).extend(UNIT_Z),
+                ),
+                Visibility::default(),
+            ))
+            .with_children(|parent| {
+                parent.spawn(Sprite {
+                    image: asset_server.load(badge_texture(&unit.definition_id)),
+                    color: player_color(&player.primary_color),
+                    custom_size: Some(BADGE_SIZE * UNIT_SCALE),
+                    ..default()
+                });
+                parent.spawn((
+                    Sprite {
+                        image: asset_server.load(icon_texture),
+                        color: player_color(&player.secondary_color),
+                        custom_size: Some(icon_size * UNIT_SCALE),
+                        ..default()
+                    },
+                    Transform::from_xyz(0.0, 0.0, ICON_Z_OFFSET),
+                ));
+            });
+    }
+}
+
+fn badge_texture(definition_id: &str) -> &'static str {
+    let military = data::unit_definitions()
+        .get(definition_id)
+        .is_some_and(data::UnitDefinition::is_military);
+    if military {
+        warn!("no military badge art yet, using the civilian badge for {definition_id}");
+    }
+    CIVILIAN_BADGE_TEXTURE
+}
+
+fn icon_appearance(definition_id: &str) -> (&'static str, Vec2) {
+    if definition_id != "unit_settler" {
+        warn!("no icon art for {definition_id}, using the settler icon");
+    }
+    (SETTLER_ICON_TEXTURE, SETTLER_ICON_SIZE)
+}
+
+fn player_color(hex: &str) -> Color {
+    Srgba::hex(hex).map(Color::Srgba).unwrap_or(Color::WHITE)
+}
