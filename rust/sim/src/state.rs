@@ -50,18 +50,32 @@ impl GameState {
     }
 
     pub fn spawn_unit(&mut self, definition_id: &str, tile: (u32, u32), player: PlayerId) -> UnitId {
-        debug_assert!(
-            data::unit_definitions().get(definition_id).is_some(),
-            "unknown unit definition {definition_id}"
-        );
+        let definition = data::unit_definitions()
+            .get(definition_id)
+            .unwrap_or_else(|| panic!("unknown unit definition {definition_id}"));
         let id = UnitId(self.next_unit_id);
         self.next_unit_id += 1;
-        self.units.push(Unit { id, definition_id: definition_id.to_string(), player, tile });
+        self.units.push(Unit {
+            id,
+            definition_id: definition_id.to_string(),
+            player,
+            tile,
+            ap_half_left: definition.action_points * crate::HALF_AP_PER_AP,
+            path: None,
+        });
         id
     }
 
     pub fn player(&self, id: PlayerId) -> &Player {
         &self.players[id.0 as usize]
+    }
+
+    pub fn unit(&self, id: UnitId) -> Option<&Unit> {
+        self.units.iter().find(|unit| unit.id == id)
+    }
+
+    pub fn unit_mut(&mut self, id: UnitId) -> Option<&mut Unit> {
+        self.units.iter_mut().find(|unit| unit.id == id)
     }
 }
 

@@ -91,6 +91,7 @@ pub fn apply_game_commands(world: &mut World) {
 fn destroy_game(world: &mut World) {
     clear_map_scene(world);
     world.insert_resource(EditorState::default());
+    world.insert_resource(rendering::EditorActive::default());
 }
 
 /// CIVES_SEED fixes the seed for every game of the run (dev/screenshots).

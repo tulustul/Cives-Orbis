@@ -34,6 +34,33 @@ pub struct WorldMap(pub MapData);
 #[derive(Resource)]
 pub struct SimState(pub sim::GameState);
 
+/// The unit the player is interacting with (game mode). Written by `ui`'s
+/// game input, read by the overlay drawer and the camera.
+#[derive(Resource, Default)]
+pub struct SelectedUnit(pub Option<sim::UnitId>);
+
+/// Path preview while the right button is held; executed on release.
+#[derive(Resource, Default)]
+pub struct PlannedPath(pub Option<PlannedPathData>);
+
+pub struct PlannedPathData {
+    pub unit: sim::UnitId,
+    pub dest: (u32, u32),
+    pub path: sim::UnitPath,
+}
+
+/// True while the map editor is active. Written by `ui` (like
+/// [`WorldPointerBlocked`]); switches the camera's pan buttons — in game
+/// mode the left button pans and the right belongs to the path gesture, in
+/// editor mode the left button paints so middle/right pan.
+#[derive(Resource, Default)]
+pub struct EditorActive(pub bool);
+
+/// Game-mode pointer interaction (unit select, path preview/execute). The
+/// systems live in `ui`; rendering reacts to their writes after the set.
+#[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
+pub struct GameInputSet;
+
 /// Fired once right after a fresh `WorldMap` resource is inserted. Systems in
 /// [`MapSetupSet`] build the map-sized scene from it the same frame.
 #[derive(Message)]
@@ -98,12 +125,17 @@ impl Plugin for MapRenderingPlugin {
         app.init_resource::<HighlightedTiles>();
         app.init_resource::<WorldPointerBlocked>();
         app.init_resource::<decors::DecorQuads>();
+        app.init_resource::<SelectedUnit>();
+        app.init_resource::<PlannedPath>();
+        app.init_resource::<EditorActive>();
+        app.init_gizmo_group::<units::UnitOverlayGizmos>();
         app.add_systems(
             Startup,
             (
                 camera::setup,
                 terrain::load_terrain_textures,
                 minimap::configure_gizmos,
+                units::configure_overlay_gizmos,
             ),
         );
         app.configure_sets(Update, MapSetupSet.before(QuadProducersSet));
@@ -136,6 +168,15 @@ impl Plugin for MapRenderingPlugin {
                 .run_if(resource_exists::<WorldMap>),
         );
         app.configure_sets(Update, QuadProducersSet.after(WorldInputSet));
+        app.configure_sets(Update, GameInputSet.after(WorldInputSet));
+        app.add_systems(
+            Update,
+            (
+                units::sync_unit_transforms.run_if(resource_exists_and_changed::<SimState>),
+                units::draw_unit_overlay.run_if(resource_exists::<SimState>),
+            )
+                .after(GameInputSet),
+        );
         app.add_systems(
             Update,
             (terrain::refresh_on_map_edited, terrain::apply_highlight)
@@ -176,6 +217,8 @@ pub fn clear_map_scene(world: &mut World) {
     world.insert_resource(decors::DecorQuads::default());
     world.insert_resource(HoveredTile::default());
     world.insert_resource(HighlightedTiles::default());
+    world.insert_resource(SelectedUnit::default());
+    world.insert_resource(PlannedPath::default());
     // Stale coords queued last frame would index out of bounds on a smaller
     // new map.
     world.resource_mut::<Messages<MapEdited>>().clear();

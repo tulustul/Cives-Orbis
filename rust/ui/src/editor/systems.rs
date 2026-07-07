@@ -9,11 +9,15 @@ use data::{MapData, TileData};
 use rendering::{HighlightedTiles, HoveredTile, MapEdited, WorldMap, WorldPointerBlocked};
 
 use crate::editor::messages::{
-    EditorMode, EditorSetBrush, EditorSetMode, EditorTileSelected, EditorUpdateTile,
+    EditorMode, EditorSetBrush, EditorSetEnabled, EditorSetMode, EditorTileSelected,
+    EditorUpdateTile,
 };
 
 #[derive(Resource)]
 pub struct EditorState {
+    /// The editor is opt-in; while disabled (game mode) the map click
+    /// systems below are inert and `ui::game` owns the pointer.
+    pub enabled: bool,
     pub mode: EditorMode,
     pub brush: EditorSetBrush,
     pub selected: Option<(u32, u32)>,
@@ -22,6 +26,7 @@ pub struct EditorState {
 impl Default for EditorState {
     fn default() -> Self {
         Self {
+            enabled: false,
             mode: EditorMode::Tile,
             brush: EditorSetBrush::default(),
             selected: None,
@@ -67,7 +72,8 @@ pub fn update_highlight(
     mut highlighted: ResMut<HighlightedTiles>,
 ) {
     let mut next = HashSet::new();
-    if !blocked.0
+    if state.enabled
+        && !blocked.0
         && let Some((x, y)) = hovered.0
     {
         match state.mode {
@@ -82,7 +88,8 @@ pub fn update_highlight(
             }
         }
     }
-    if state.mode == EditorMode::Tile
+    if state.enabled
+        && state.mode == EditorMode::Tile
         && let Some(selected) = state.selected
     {
         next.insert(selected);
@@ -105,7 +112,7 @@ pub fn paint(
 ) {
     // just_pressed also covers a press+release arriving within a single frame.
     let painting = buttons.pressed(MouseButton::Left) || buttons.just_pressed(MouseButton::Left);
-    if state.mode != EditorMode::Paint || blocked.0 || !painting {
+    if !state.enabled || state.mode != EditorMode::Paint || blocked.0 || !painting {
         *last_stamp = None;
         return;
     }
@@ -150,7 +157,11 @@ pub fn select(
     map: Res<WorldMap>,
     events: ReactEvents,
 ) {
-    if state.mode != EditorMode::Tile || blocked.0 || !buttons.just_pressed(MouseButton::Left) {
+    if !state.enabled
+        || state.mode != EditorMode::Tile
+        || blocked.0
+        || !buttons.just_pressed(MouseButton::Left)
+    {
         return;
     }
     let Some((x, y)) = hovered.0 else {
@@ -162,6 +173,29 @@ pub fn select(
 
 pub fn on_set_mode(message: On<EditorSetMode>, mut state: ResMut<EditorState>) {
     state.mode = message.event().mode;
+}
+
+/// Switches between editor and game mode. Mirrors the flag into
+/// [`rendering::EditorActive`] (pan button mapping) and clears whichever
+/// mode's selection state is going dormant.
+pub fn on_set_enabled(
+    message: On<EditorSetEnabled>,
+    mut state: ResMut<EditorState>,
+    mut active: ResMut<rendering::EditorActive>,
+    mut highlighted: ResMut<HighlightedTiles>,
+    mut selected_unit: ResMut<rendering::SelectedUnit>,
+    mut planned: ResMut<rendering::PlannedPath>,
+) {
+    let enabled = message.event().enabled;
+    state.enabled = enabled;
+    active.0 = enabled;
+    if enabled {
+        selected_unit.0 = None;
+        planned.0 = None;
+    } else {
+        state.selected = None;
+        highlighted.0.clear();
+    }
 }
 
 pub fn on_set_brush(message: On<EditorSetBrush>, mut state: ResMut<EditorState>) {

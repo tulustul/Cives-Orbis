@@ -1,12 +1,14 @@
 //! UI bridge: exposes game state and commands to the React UI over
-//! bevy-react typed channels. Currently: the main menu (game lifecycle) and
-//! the map editor (always on while a game runs).
+//! bevy-react typed channels. Currently: the main menu (game lifecycle),
+//! game-mode unit interaction, and the opt-in map editor (toggled from the
+//! top-right React button).
 //!
 //! Dev workflow: `npm run watch` in `ui/react/` rebuilds the JS bundle (hot
 //! reloaded); after changing any `#[react_*]` type run `npm run bevy:generate`
 //! there to refresh `src/bevy.ts`.
 
 mod editor;
+mod game;
 mod menu;
 mod minimap;
 
@@ -28,6 +30,7 @@ impl Plugin for GameUiPlugin {
         register_react_bindings(app);
         menu::add_menu_systems(app);
         editor::add_editor_systems(app);
+        game::add_game_systems(app);
         minimap::add_minimap_systems(app);
     }
 }

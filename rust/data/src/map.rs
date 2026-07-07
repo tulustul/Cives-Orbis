@@ -3,6 +3,19 @@ use serde::{Deserialize, Serialize};
 use crate::river::RiverData;
 use crate::tile::{TileData, TileDirection};
 
+/// Hex-grid distance between two odd-r offset tiles.
+pub fn hex_distance(a: (u32, u32), b: (u32, u32)) -> u32 {
+    // Odd-r offset -> axial (the same conversion as `tiles_in_range`).
+    let axial = |(x, y): (u32, u32)| {
+        let (x, y) = (x as i64, y as i64);
+        (x - (y - (y & 1)) / 2, y)
+    };
+    let (aq, ar) = axial(a);
+    let (bq, br) = axial(b);
+    let (dq, dr) = (aq - bq, ar - br);
+    dq.abs().max(dr.abs()).max((dq + dr).abs()) as u32
+}
+
 /// A hex map in odd-r offset coordinates (pointy-top, odd rows shifted +½),
 /// stored x-major: `index = x * height + y`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -131,6 +144,38 @@ mod tests {
         let set: HashSet<_> = tiles.iter().copied().collect();
         assert_eq!(set.len(), tiles.len(), "duplicate tiles in range");
         set
+    }
+
+    #[test]
+    fn hex_distance_to_self_is_zero() {
+        assert_eq!(hex_distance((4, 5), (4, 5)), 0);
+    }
+
+    #[test]
+    fn hex_distance_to_all_neighbours_is_one() {
+        let map = MapData::new(10, 10);
+        for center in [(4, 4), (4, 5)] {
+            for neighbour in map.neighbours(center.0, center.1) {
+                assert_eq!(hex_distance(center, neighbour), 1, "{center:?} -> {neighbour:?}");
+                assert_eq!(hex_distance(neighbour, center), 1, "{neighbour:?} -> {center:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn hex_distance_matches_ring_radius() {
+        let map = MapData::new(30, 30);
+        for range in 1..4u32 {
+            for tile in map.tiles_in_range(15, 15, range) {
+                assert!(hex_distance((15, 15), tile) <= range);
+            }
+            let on_ring = map
+                .tiles_in_range(15, 15, range)
+                .into_iter()
+                .filter(|&tile| hex_distance((15, 15), tile) == range)
+                .count() as u32;
+            assert_eq!(on_ring, 6 * range, "range {range}");
+        }
     }
 
     #[test]

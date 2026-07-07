@@ -18,6 +18,14 @@ pub struct EditorSetMode {
     pub mode: EditorMode,
 }
 
+/// The editor is opt-in: React's top-right toggle drives this. Off (the
+/// default) is game mode — map clicks select units instead of tiles.
+#[react_message(name = "editor.setEnabled")]
+#[serde(rename_all = "camelCase")]
+pub struct EditorSetEnabled {
+    pub enabled: bool,
+}
+
 /// Brush settings for the tiles painter. `None` fields are left unchanged
 /// when painting ("ignore" in the UI).
 #[react_message(name = "editor.setBrush")]

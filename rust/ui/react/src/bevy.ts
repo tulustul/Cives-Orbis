@@ -16,6 +16,7 @@ export type EditorSetBrush = {
  * Brush footprint: all tiles within `size - 1` hex steps of the cursor.
  */
 size: number, seaLevel: SeaLevel | null, landForm: LandForm | null, climate: Climate | null, forest: boolean | null, wetlands: boolean | null, };
+export type EditorSetEnabled = { enabled: boolean, };
 export type EditorSetMode = { mode: EditorMode, };
 export type EditorTileSelected = { x: number, y: number, seaLevel: SeaLevel, landForm: LandForm, climate: Climate, forest: boolean, wetlands: boolean, };
 export type EditorUpdateTile = { x: number, y: number, seaLevel: SeaLevel | null, landForm: LandForm | null, climate: Climate | null, forest: boolean | null, wetlands: boolean | null, };
@@ -57,6 +58,7 @@ export type SeaLevel = "None" | "Shallow" | "Deep";
 /** Every `emit` name and the payload type it carries. */
 export interface ReactMessages {
   "editor.setBrush": EditorSetBrush;
+  "editor.setEnabled": EditorSetEnabled;
   "editor.setMode": EditorSetMode;
   "editor.updateTile": EditorUpdateTile;
   "game.destroy": GameDestroy;
@@ -118,6 +120,7 @@ export const bevy = {
   removeEventListener,
   editor: {
     setBrush(value: EditorSetBrush): void { emit("editor.setBrush", value); },
+    setEnabled(value: EditorSetEnabled): void { emit("editor.setEnabled", value); },
     setMode(value: EditorSetMode): void { emit("editor.setMode", value); },
     updateTile(value: EditorUpdateTile): void { emit("editor.updateTile", value); },
   },

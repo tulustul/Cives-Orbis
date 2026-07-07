@@ -3,7 +3,7 @@ use bevy::prelude::*;
 use data::MapData;
 
 use crate::layout::{HEX_SIZE, SQRT3, map_bounds, tile_center};
-use crate::{SimState, WorldMap, WorldPointerBlocked};
+use crate::{EditorActive, SimState, WorldMap, WorldPointerBlocked};
 
 /// The camera looking at the world in the primary window, as opposed to
 /// auxiliary cameras rendering into textures (e.g. the minimap).
@@ -94,14 +94,19 @@ pub fn pan_keyboard(
     transform.translation += (direction * PAN_SPEED * scale * time.delta_secs()).extend(0.0);
 }
 
+/// Drag-pans the camera. Game mode pans on left drag (TS controls; a
+/// drag-free left click is a unit selection, the right button belongs to the
+/// path gesture); editor mode pans on right drag instead, since the left
+/// button paints. Middle drag always pans.
 pub fn pan_mouse(
     buttons: Res<ButtonInput<MouseButton>>,
     blocked: Res<WorldPointerBlocked>,
+    editor: Res<EditorActive>,
     mut motion: MessageReader<MouseMotion>,
     camera: Single<(&mut Transform, &Projection), With<MainCamera>>,
 ) {
-    if blocked.0 || (!buttons.pressed(MouseButton::Middle) && !buttons.pressed(MouseButton::Right))
-    {
+    let mode_button = if editor.0 { MouseButton::Right } else { MouseButton::Left };
+    if blocked.0 || (!buttons.pressed(MouseButton::Middle) && !buttons.pressed(mode_button)) {
         motion.clear();
         return;
     }

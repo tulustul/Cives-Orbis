@@ -4,10 +4,15 @@
 //! static decors they are regular sprite entities, not QuadStore quads;
 //! moving one later is a `Transform` update on its [`UnitSprite`] root.
 
+mod overlay;
+
+use std::collections::HashMap;
+
 use bevy::prelude::*;
 
 use crate::layout::tile_center;
 use crate::{MapScoped, SimState};
+pub use overlay::{UnitOverlayGizmos, configure_overlay_gizmos, draw_unit_overlay};
 
 /// Units draw above every baked quad chunk (`QUADS_Z_BASE` = 10 plus the
 /// y-sort term stays under ~12 on the largest maps), like the TS units layer
@@ -67,6 +72,23 @@ pub fn spawn_units(
                     Transform::from_xyz(0.0, 0.0, ICON_Z_OFFSET),
                 ));
             });
+    }
+}
+
+/// Snaps unit sprites to their sim tiles. Runs on `SimState` change — the
+/// sim mutates through `ResMut<SimState>` (e.g. move execution in `ui`), so
+/// change detection is the sync signal; no per-move message needed.
+pub fn sync_unit_transforms(
+    sim: Res<SimState>,
+    mut sprites: Query<(&UnitSprite, &mut Transform)>,
+) {
+    let tiles: HashMap<sim::UnitId, (u32, u32)> =
+        sim.0.units.iter().map(|unit| (unit.id, unit.tile)).collect();
+    for (sprite, mut transform) in &mut sprites {
+        let Some(&(x, y)) = tiles.get(&sprite.0) else {
+            continue;
+        };
+        transform.translation = tile_center(x, y).extend(UNIT_Z);
     }
 }
 
