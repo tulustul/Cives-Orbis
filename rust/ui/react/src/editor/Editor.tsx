@@ -1,9 +1,15 @@
-// The map editor panel: Tile / Tiles painter / Borders tabs. The active tab
-// doubles as the Bevy-side editor mode (select vs paint vs borders).
+// The map editor: a full-width bottom bar (like the TS EditorMode) wrapped in
+// the ornate frame. Tabs sit top-left; the fog/reveal/close options cluster is
+// pinned top-right. The active tab doubles as the Bevy-side editor mode
+// (select vs paint vs borders).
 
 import { useState } from "react";
 import { BevyStyle } from "bevy-react/jsx";
 import { bevy, EditorMode } from "../bevy";
+import { Button } from "../components/Button";
+import { OrnateBox } from "../components/OrnateBox";
+import { Toggle } from "../components/Toggle";
+import { Colors, FontSizes } from "../theme";
 import { useEditorStore } from "../store/editorStore";
 import { BordersPainter } from "./BordersPainter";
 import { TileEditor } from "./TileEditor";
@@ -19,6 +25,7 @@ export function Editor() {
   const [tab, setTab] = useState<EditorMode>("Tile");
   const fogEnabled = useEditorStore((state) => state.fogEnabled);
   const toggleFog = useEditorStore((state) => state.toggleFog);
+  const setEditorEnabled = useEditorStore((state) => state.setEditorEnabled);
 
   const selectTab = (mode: EditorMode) => {
     setTab(mode);
@@ -26,84 +33,94 @@ export function Editor() {
   };
 
   return (
-    <node style={editorStyle}>
-      <text style={titleStyle}>Map editor</text>
-      <node style={tabsStyle}>
+    // The no-op onPointerDown claims PointerCapture, so clicks on the bar
+    // never paint or pan the map underneath.
+    <OrnateBox style={barStyle} contentStyle={contentStyle}>
+      <node style={tabsStyle} onPointerDown={() => {}}>
         {TABS.map(({ mode, label }) => (
           <button
             key={mode}
             style={mode === tab ? activeTabStyle : tabStyle}
-            hoverStyle={tabHoverStyle}
+            hoverStyle={mode === tab ? undefined : tabHoverStyle}
             onClick={() => selectTab(mode)}
           >
             <text style={tabTextStyle}>{label}</text>
           </button>
         ))}
       </node>
-      {tab === "Tile" ? (
-        <TileEditor />
-      ) : tab === "Paint" ? (
-        <TilesPainter />
-      ) : (
-        <BordersPainter />
-      )}
-      <node style={fogRowStyle}>
-        <button
-          style={fogEnabled ? activeTabStyle : tabStyle}
-          hoverStyle={tabHoverStyle}
-          onClick={toggleFog}
-        >
-          <text style={tabTextStyle}>Fog of war</text>
-        </button>
-        <button
-          style={tabStyle}
-          hoverStyle={tabHoverStyle}
-          onClick={() => bevy.editor.revealAll({})}
-        >
-          <text style={tabTextStyle}>Reveal all tiles</text>
-        </button>
+
+      <node style={bodyStyle} onPointerDown={() => {}}>
+        {tab === "Tile" ? (
+          <TileEditor />
+        ) : tab === "Paint" ? (
+          <TilesPainter />
+        ) : (
+          <BordersPainter />
+        )}
       </node>
-    </node>
+
+      <node style={optionsStyle} onPointerDown={() => {}}>
+        <Toggle label="Fog of war" checked={fogEnabled} onChange={toggleFog} />
+        <Button label="Reveal map" onClick={() => bevy.editor.revealAll({})} />
+        <Button label="Close" onClick={() => setEditorEnabled(false)} />
+      </node>
+    </OrnateBox>
   );
 }
 
-const editorStyle: BevyStyle = {
-  flexDirection: "column",
-  gap: 12,
+const barStyle: BevyStyle = {
+  positionType: "absolute",
+  left: 0,
+  right: 0,
+  bottom: 0,
+  height: 300,
 };
 
-const titleStyle: BevyStyle = {
-  color: "#cdd6f4",
-  fontSize: 16,
-  fontWeight: "bold",
+const contentStyle: BevyStyle = {
+  width: "100%",
+  height: "100%",
+  padding: { top: 10, bottom: 10, left: 16, right: 16 },
+  gap: 12,
 };
 
 const tabsStyle: BevyStyle = {
   flexDirection: "row",
-  gap: 4,
-};
-
-const fogRowStyle: BevyStyle = {
-  flexDirection: "row",
-  gap: 4,
+  gap: 16,
 };
 
 const tabStyle: BevyStyle = {
-  padding: { top: 4, bottom: 4, left: 10, right: 10 },
-  borderRadius: 4,
-  backgroundColor: "#313244",
+  padding: { top: 4, bottom: 4, left: 12, right: 12 },
+  border: { bottom: 3 },
+  borderColor: Colors.amber200,
 };
 
 const activeTabStyle: BevyStyle = {
   ...tabStyle,
-  backgroundColor: "#5a7fd6",
+  borderColor: Colors.amber600,
 };
 
 const tabHoverStyle: BevyStyle = {
-  backgroundColor: "#89b4fa",
+  borderColor: Colors.amber400,
 };
 
 const tabTextStyle: BevyStyle = {
-  color: "#cdd6f4",
-  fontSize: 13,
+  color: Colors.textDark,
+  fontSize: FontSizes.md,
+  fontWeight: "semibold",
+};
+
+const bodyStyle: BevyStyle = {
+  flexDirection: "row",
+  alignItems: "flexStart",
+  gap: 12,
+  flexGrow: 1,
+};
+
+const optionsStyle: BevyStyle = {
+  positionType: "absolute",
+  top: 10,
+  right: 16,
+  flexDirection: "row",
+  alignItems: "center",
+  gap: 12,
 };

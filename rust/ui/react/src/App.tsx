@@ -1,6 +1,7 @@
 import { useEffect } from "react";
 import { BevyStyle } from "bevy-react/jsx";
 import { bevy } from "./bevy";
+import { Editor } from "./editor/Editor";
 import { TopBar } from "./game/TopBar";
 import { TurnToast } from "./game/TurnToast";
 import { MainMenu } from "./menu/MainMenu";
@@ -11,6 +12,7 @@ import { useMenuStore } from "./store/menuStore";
 export function App() {
   const open = useMenuStore((state) => state.open);
   const gameRunning = useMenuStore((state) => state.gameRunning);
+  const editorEnabled = useEditorStore((state) => state.editorEnabled);
 
   useEffect(() => {
     const { setGameRunning, toggle } = useMenuStore.getState();
@@ -52,7 +54,7 @@ export function App() {
         <>
           <TopBar />
           <TurnToast />
-          <Minimap />
+          {editorEnabled ? <Editor /> : <Minimap />}
         </>
       )}
       {open && <MainMenu />}

@@ -1,6 +1,11 @@
-// Generic radio group (bevy-react has no radio primitive).
+// Generic radio group rendered as a "palette column" card, mirroring the TS
+// Radio (src/ui/components/Radio.tsx): a translucent amber card with a bold
+// centered header and a scrollable list of options; the selected option is
+// tinted green, hover a fainter green. (Keeps the `Radio`/`Choice` names so
+// every editor/menu call site is unchanged — only the visuals differ.)
 
 import { BevyStyle } from "bevy-react/jsx";
+import { Colors, FontSizes, Scrollbar } from "../theme";
 
 export type Choice<T> = { label: string; value: T };
 
@@ -16,7 +21,7 @@ export function Radio<T>({
   onChange: (value: T) => void;
 }) {
   return (
-    <node style={rowStyle}>
+    <node style={cardStyle}>
       <text style={labelStyle}>{label}</text>
       <node style={optionsStyle}>
         {options.map((option) => (
@@ -34,39 +39,49 @@ export function Radio<T>({
   );
 }
 
-const rowStyle: BevyStyle = {
+const cardStyle: BevyStyle = {
   flexDirection: "column",
-  gap: 4,
+  minWidth: 120,
+  maxHeight: 250,
+  borderRadius: 8,
+  backgroundColor: Colors.amberCard,
+  overflowX: "clip",
+  overflowY: "clip",
 };
 
 const labelStyle: BevyStyle = {
-  color: "#a6adc8",
-  fontSize: 12,
+  color: Colors.textDark,
+  fontSize: FontSizes.md,
   fontWeight: "bold",
+  textAlign: "center",
+  padding: { top: 4, bottom: 4, left: 12, right: 12 },
+  border: { bottom: 2 },
+  borderColor: Colors.borderDark,
 };
 
 const optionsStyle: BevyStyle = {
-  flexDirection: "row",
-  flexWrap: "wrap",
-  gap: 4,
+  flexDirection: "column",
+  overflowY: "scroll",
+  scrollbar: Scrollbar,
 };
 
 const optionStyle: BevyStyle = {
-  padding: { top: 3, bottom: 3, left: 8, right: 8 },
-  borderRadius: 4,
-  backgroundColor: "#313244",
+  justifyContent: "center",
+  padding: { top: 4, bottom: 4, left: 8, right: 8 },
 };
 
 const selectedStyle: BevyStyle = {
   ...optionStyle,
-  backgroundColor: "#5a7fd6",
+  backgroundColor: Colors.successSelected,
 };
 
 const hoverStyle: BevyStyle = {
-  backgroundColor: "#89b4fa",
+  backgroundColor: Colors.successHover,
 };
 
 const optionTextStyle: BevyStyle = {
-  color: "#cdd6f4",
-  fontSize: 12,
+  color: Colors.textDark,
+  fontSize: FontSizes.xs,
+  fontWeight: "semibold",
+  textAlign: "center",
 };

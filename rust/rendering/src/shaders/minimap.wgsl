@@ -49,23 +49,31 @@ fn axial_round(frac: vec2<f32>) -> vec2<i32> {
     return vec2<i32>(i32(rx), i32(rz));
 }
 
-// r = terrain id, g = flags, a = fog status, plus the tile's owner; out of
-// bounds clamps to the nearest edge tile, matching the terrain shader.
+// Whether the axial hex lies on the map (offset col/row inside the grid).
+fn axial_in_bounds(axial: vec2<i32>) -> bool {
+    let col = axial.x + (axial.y - (axial.y & 1)) / 2;
+    return col >= 0 && col < i32(params.map_size.x)
+        && axial.y >= 0 && axial.y < i32(params.map_size.y);
+}
+
+// r = terrain id, g = flags, a = fog status, plus the tile's owner. Callers
+// check axial_in_bounds first; off-map fragments are discarded.
 fn load_tile(axial: vec2<i32>) -> vec4<u32> {
-    let col = clamp(
-        axial.x + (axial.y - (axial.y & 1)) / 2,
-        0,
-        i32(params.map_size.x) - 1,
-    );
-    let row = clamp(axial.y, 0, i32(params.map_size.y) - 1);
-    let texel = textureLoad(tile_data, vec2<i32>(col, row), 0);
-    let owner = textureLoad(owner_data, vec2<i32>(col, row), 0).r;
+    let col = axial.x + (axial.y - (axial.y & 1)) / 2;
+    let texel = textureLoad(tile_data, vec2<i32>(col, axial.y), 0);
+    let owner = textureLoad(owner_data, vec2<i32>(col, axial.y), 0).r;
     return vec4<u32>(texel.r, texel.g, texel.a, owner);
 }
 
 @fragment
 fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
-    let tile = load_tile(axial_round(world_to_axial(in.world_position.xy)));
+    let home = axial_round(world_to_axial(in.world_position.xy));
+    // The mesh is a rectangle covering the map's extent; dropping off-map
+    // fragments leaves the natural hex zigzag at the edge.
+    if !axial_in_bounds(home) {
+        discard;
+    }
+    let tile = load_tile(home);
     // Sea (ids 0-1) wins over land forms; mountains win over climate.
     var color_id = tile.x;
     if tile.x > 1u && (tile.y & FLAG_MOUNTAINS) != 0u {

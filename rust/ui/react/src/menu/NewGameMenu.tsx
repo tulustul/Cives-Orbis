@@ -1,10 +1,13 @@
 // New-game screen: map size and sea level presets. Start hands the options to
 // Bevy; the menu hides itself when game.stateChanged reports the new game.
+// Rendered inside MainMenu's OrnateBox, so this returns just the content.
 
 import { useState } from "react";
 import { BevyStyle } from "bevy-react/jsx";
 import { bevy } from "../bevy";
+import { Button } from "../components/Button";
 import { Radio } from "../components/Radio";
+import { Colors, Fonts, FontSizes, Shadows } from "../theme";
 import { useMenuStore } from "../store/menuStore";
 import {
   DEFAULT_MAP_SIZE,
@@ -30,68 +33,64 @@ export function NewGameMenu() {
   return (
     <node style={panelStyle}>
       <text style={titleStyle}>New game</text>
-      <Radio
-        label="Map size"
-        options={MAP_SIZE_OPTIONS}
-        value={mapSize}
-        onChange={setMapSize}
-      />
-      <Radio
-        label="Sea level"
-        options={SEA_LEVEL_OPTIONS}
-        value={seaLevel}
-        onChange={setSeaLevel}
-      />
+      <node style={palettesStyle}>
+        <Radio
+          label="Map size"
+          options={MAP_SIZE_OPTIONS}
+          value={mapSize}
+          onChange={setMapSize}
+        />
+        <Radio
+          label="Sea level"
+          options={SEA_LEVEL_OPTIONS}
+          value={seaLevel}
+          onChange={setSeaLevel}
+        />
+      </node>
       <node style={actionsStyle}>
-        <button style={startStyle} hoverStyle={hoverStyle} onClick={start}>
-          <text style={buttonTextStyle}>Start</text>
-        </button>
-        <button
-          style={backStyle}
-          hoverStyle={hoverStyle}
+        <Button label="Start" onClick={start} style={actionButtonStyle} />
+        <Button
+          label="Back"
           onClick={() => setView("main")}
-        >
-          <text style={buttonTextStyle}>Back</text>
-        </button>
+          style={actionButtonStyle}
+        />
       </node>
     </node>
   );
 }
 
 const panelStyle: BevyStyle = {
+  width: "100%",
   flexDirection: "column",
+  alignItems: "center",
   gap: 12,
 };
 
 const titleStyle: BevyStyle = {
-  color: "#cdd6f4",
-  fontSize: 16,
+  color: Colors.textDark,
+  fontFamily: Fonts.serif,
+  fontSize: FontSizes.xxl,
   fontWeight: "bold",
+  letterSpacing: 2,
+  textShadow: Shadows.text,
+  alignSelf: "center",
+};
+
+const palettesStyle: BevyStyle = {
+  flexDirection: "row",
+  alignItems: "flexStart",
+  justifyContent: "center",
+  gap: 12,
 };
 
 const actionsStyle: BevyStyle = {
   flexDirection: "row",
+  justifyContent: "center",
   gap: 8,
   margin: { top: 4 },
 };
 
-const startStyle: BevyStyle = {
-  padding: { top: 6, bottom: 6, left: 16, right: 16 },
-  borderRadius: 4,
-  backgroundColor: "#5a7fd6",
-};
-
-const backStyle: BevyStyle = {
-  padding: { top: 6, bottom: 6, left: 16, right: 16 },
-  borderRadius: 4,
-  backgroundColor: "#45475a",
-};
-
-const hoverStyle: BevyStyle = {
-  backgroundColor: "#89b4fa",
-};
-
-const buttonTextStyle: BevyStyle = {
-  color: "#cdd6f4",
-  fontSize: 13,
+const actionButtonStyle: BevyStyle = {
+  height: 30,
+  flexGrow: 1,
 };

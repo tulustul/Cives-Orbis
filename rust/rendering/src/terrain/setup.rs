@@ -10,8 +10,10 @@ use crate::terrain::{TerrainMaterial, TerrainParams, build_tile_data_image};
 use crate::{MapScoped, WorldMap};
 
 const TERRAIN_Z: f32 = 0.0;
-const WARP_AMPLITUDE: f32 = 0.4 * HEX_SIZE;
-const WARP_FREQUENCY: f32 = 0.008;
+// const WARP_AMPLITUDE: f32 = 0.4 * HEX_SIZE;
+const WARP_AMPLITUDE: f32 = 0.0;
+// const WARP_FREQUENCY: f32 = 0.008;
+const WARP_FREQUENCY: f32 = 0.0;
 const BLEND_SHARPNESS: f32 = 1.3;
 
 /// Array texture with one layer per `terrain_id`; layers past the terrain ids

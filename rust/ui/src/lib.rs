@@ -26,7 +26,14 @@ pub struct GameUiPlugin;
 
 impl Plugin for GameUiPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins(ReactUiPlugin::new(BUNDLE_PATH));
+        app.add_plugins(
+            ReactUiPlugin::new(BUNDLE_PATH)
+                // Match the TS UI fonts: Montserrat for body text, Cinzel
+                // Decorative for ornate titles (selected via `fontFamily`).
+                .default_font("fonts/Montserrat-Regular.ttf")
+                .font("Cinzel Decorative", "fonts/CinzelDecorative-Bold.ttf"),
+        );
+
         register_react_bindings(app);
         menu::add_menu_systems(app);
         editor::add_editor_systems(app);

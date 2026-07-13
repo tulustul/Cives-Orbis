@@ -17,7 +17,9 @@ edition = "2024"
 
 [workspace.dependencies]
 bevy = { version = "0.19", features = ["basis-universal"] }
-bevy-react = { path = "/home/tul/Projects/bevy-react/crates/core" }
+bevy-react = { path = "/home/tul/Projects/bevy-react/crates/core", features = [
+  "devtools",
+] }
 hexx = { version = "0.24", features = ["serde"] }
 noise = "0.9"
 rand = "0.9"

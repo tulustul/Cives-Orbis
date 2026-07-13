@@ -6,6 +6,7 @@ import { useEffect, useState } from "react";
 import { BevyStyle } from "bevy-react/jsx";
 import { bevy, EditorTileSelected, EditorUpdateTile } from "../bevy";
 import { Radio } from "../components/Radio";
+import { Colors, FontSizes } from "../theme";
 import {
   BOOL_OPTIONS,
   CLIMATE_OPTIONS,
@@ -35,54 +36,62 @@ export function TileEditor() {
     });
 
   return (
-    <node style={panelStyle}>
+    <node style={columnStyle}>
       <text style={coordsStyle}>{`Tile ${tile.x}, ${tile.y}`}</text>
-      <Radio
-        label="Sea level"
-        options={SEA_LEVEL_OPTIONS}
-        value={tile.seaLevel}
-        onChange={(seaLevel) => update({ seaLevel })}
-      />
-      <Radio
-        label="Land form"
-        options={LAND_FORM_OPTIONS}
-        value={tile.landForm}
-        onChange={(landForm) => update({ landForm })}
-      />
-      <Radio
-        label="Climate"
-        options={CLIMATE_OPTIONS}
-        value={tile.climate}
-        onChange={(climate) => update({ climate })}
-      />
-      <Radio
-        label="Forest"
-        options={BOOL_OPTIONS}
-        value={tile.forest}
-        onChange={(forest) => update({ forest })}
-      />
-      <Radio
-        label="Wetlands"
-        options={BOOL_OPTIONS}
-        value={tile.wetlands}
-        onChange={(wetlands) => update({ wetlands })}
-      />
+      <node style={palettesStyle}>
+        <Radio
+          label="Sea level"
+          options={SEA_LEVEL_OPTIONS}
+          value={tile.seaLevel}
+          onChange={(seaLevel) => update({ seaLevel })}
+        />
+        <Radio
+          label="Land form"
+          options={LAND_FORM_OPTIONS}
+          value={tile.landForm}
+          onChange={(landForm) => update({ landForm })}
+        />
+        <Radio
+          label="Climate"
+          options={CLIMATE_OPTIONS}
+          value={tile.climate}
+          onChange={(climate) => update({ climate })}
+        />
+        <Radio
+          label="Forest"
+          options={BOOL_OPTIONS}
+          value={tile.forest}
+          onChange={(forest) => update({ forest })}
+        />
+        <Radio
+          label="Wetlands"
+          options={BOOL_OPTIONS}
+          value={tile.wetlands}
+          onChange={(wetlands) => update({ wetlands })}
+        />
+      </node>
     </node>
   );
 }
 
-const panelStyle: BevyStyle = {
+const columnStyle: BevyStyle = {
   flexDirection: "column",
-  gap: 10,
+  gap: 8,
+};
+
+const palettesStyle: BevyStyle = {
+  flexDirection: "row",
+  alignItems: "flexStart",
+  gap: 12,
 };
 
 const coordsStyle: BevyStyle = {
-  color: "#cdd6f4",
-  fontSize: 13,
+  color: Colors.textDark,
+  fontSize: FontSizes.sm,
   fontWeight: "bold",
 };
 
 const hintStyle: BevyStyle = {
-  color: "#a6adc8",
-  fontSize: 12,
+  color: Colors.textMuted,
+  fontSize: FontSizes.sm,
 };

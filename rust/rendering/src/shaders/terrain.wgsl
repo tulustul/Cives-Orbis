@@ -133,8 +133,16 @@ fn axial_round(frac: vec2<f32>) -> vec2<i32> {
     return vec2<i32>(i32(rx), i32(rz));
 }
 
-// r = terrain id, g = flags; out of bounds clamps to the nearest edge tile,
-// so the map edge renders exactly the generated data with no phantom ocean.
+// Whether the axial hex lies on the map (offset col/row inside the grid).
+fn axial_in_bounds(axial: vec2<i32>) -> bool {
+    let col = axial.x + (axial.y - (axial.y & 1)) / 2;
+    return col >= 0 && col < i32(params.map_size.x)
+        && axial.y >= 0 && axial.y < i32(params.map_size.y);
+}
+
+// r = terrain id, g = flags. Off-map home hexes are discarded in fragment();
+// this clamp only serves neighbour loads at the rim, where an edge tile then
+// blends with itself so coast/beach math stays seamless.
 fn load_tile(axial: vec2<i32>) -> vec2<u32> {
     let col = clamp(
         axial.x + (axial.y - (axial.y & 1)) / 2,
@@ -152,13 +160,11 @@ const HIGHLIGHT_COLOR: vec3<f32> = vec3<f32>(1.0, 0.95, 0.5);
 const HIGHLIGHT_MIX: f32 = 0.3;
 
 fn load_highlight(axial: vec2<i32>) -> u32 {
-    let col = clamp(
-        axial.x + (axial.y - (axial.y & 1)) / 2,
-        0,
-        i32(params.map_size.x) - 1,
-    );
-    let row = clamp(axial.y, 0, i32(params.map_size.y) - 1);
-    return textureLoad(tile_data, vec2<i32>(col, row), 0).b;
+    if !axial_in_bounds(axial) {
+        return 0u;
+    }
+    let col = axial.x + (axial.y - (axial.y & 1)) / 2;
+    return textureLoad(tile_data, vec2<i32>(col, axial.y), 0).b;
 }
 
 @fragment
@@ -167,6 +173,12 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
     let warped = world + warp_offset(world);
 
     let home = axial_round(world_to_axial(warped));
+    // The mesh is a rectangle covering the map's extent; dropping fragments
+    // whose home hex is off-map leaves the natural hex zigzag at the edge
+    // (warped, so the rim wobbles like every interior hex boundary).
+    if !axial_in_bounds(home) {
+        discard;
+    }
     let neighbours = array<vec2<i32>, 6>(
         vec2<i32>(1, 0), vec2<i32>(1, -1), vec2<i32>(0, -1),
         vec2<i32>(-1, 0), vec2<i32>(-1, 1), vec2<i32>(0, 1),

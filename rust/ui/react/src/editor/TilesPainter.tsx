@@ -4,6 +4,7 @@
 import { useEffect, useState } from "react";
 import { BevyStyle } from "bevy-react/jsx";
 import { bevy, EditorSetBrush } from "../bevy";
+import { Button } from "../components/Button";
 import { Radio } from "../components/Radio";
 import {
   BOOL_OPTIONS,
@@ -34,7 +35,7 @@ export function TilesPainter() {
     setBrush((current) => ({ ...current, ...fields }));
 
   return (
-    <node style={panelStyle}>
+    <node style={palettesStyle}>
       <Radio
         label="Brush size"
         options={SIZE_OPTIONS}
@@ -71,34 +72,21 @@ export function TilesPainter() {
         value={brush.wetlands}
         onChange={(wetlands) => patch({ wetlands })}
       />
-      <button
-        style={resetStyle}
-        hoverStyle={resetHoverStyle}
+      <Button
+        label="Reset"
         onClick={() => setBrush(DEFAULT_BRUSH)}
-      >
-        <text style={resetTextStyle}>Reset</text>
-      </button>
+        style={resetStyle}
+      />
     </node>
   );
 }
 
-const panelStyle: BevyStyle = {
-  flexDirection: "column",
-  gap: 10,
+const palettesStyle: BevyStyle = {
+  flexDirection: "row",
+  alignItems: "flexStart",
+  gap: 12,
 };
 
 const resetStyle: BevyStyle = {
   alignSelf: "flexStart",
-  padding: { top: 4, bottom: 4, left: 12, right: 12 },
-  borderRadius: 4,
-  backgroundColor: "#45475a",
-};
-
-const resetHoverStyle: BevyStyle = {
-  backgroundColor: "#89b4fa",
-};
-
-const resetTextStyle: BevyStyle = {
-  color: "#cdd6f4",
-  fontSize: 12,
 };

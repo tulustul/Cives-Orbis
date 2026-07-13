@@ -20,10 +20,14 @@ const FOG_SHARPNESS: f32 = 1.9;
 // Two octaves of world-space jitter make the fog edge irregular instead of
 // hexagonal (the TS noise-perturbed `point`). Frequencies are per world unit,
 // amplitudes fractions of a hex.
-const FOG_NOISE_FREQ_COARSE: f32 = 0.006;
-const FOG_NOISE_FREQ_FINE: f32 = 0.02;
-const FOG_NOISE_AMP_COARSE: f32 = 0.28;
-const FOG_NOISE_AMP_FINE: f32 = 0.1;
+// const FOG_NOISE_FREQ_COARSE: f32 = 0.006;
+const FOG_NOISE_FREQ_COARSE: f32 = 0.000;
+// const FOG_NOISE_FREQ_FINE: f32 = 0.02;
+const FOG_NOISE_FREQ_FINE: f32 = 0.0;
+// const FOG_NOISE_AMP_COARSE: f32 = 0.28;
+const FOG_NOISE_AMP_COARSE: f32 = 0.0;
+// const FOG_NOISE_AMP_FINE: f32 = 0.1;
+const FOG_NOISE_AMP_FINE: f32 = 0.0;
 // The TS `getFogColor`: sepia at 0.9 * fog, then 50% * fog toward black.
 const FOG_SEPIA_STRENGTH: f32 = 0.9;
 const FOG_DARKEN: f32 = 0.5;

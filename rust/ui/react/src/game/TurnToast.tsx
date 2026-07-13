@@ -4,6 +4,8 @@
 import { useEffect, useRef, useState } from "react";
 import { BevyStyle } from "bevy-react/jsx";
 import { bevy } from "../bevy";
+import { OrnateBox } from "../components/OrnateBox";
+import { Colors, FontSizes } from "../theme";
 
 const VISIBLE_MS = 2000;
 
@@ -27,13 +29,15 @@ export function TurnToast() {
     return null;
   }
   return (
-    <node style={toastStyle}>
-      <text style={textStyle}>turn {turn}</text>
+    <node style={rowStyle}>
+      <OrnateBox contentStyle={contentStyle}>
+        <text style={textStyle}>turn {turn}</text>
+      </OrnateBox>
     </node>
   );
 }
 
-const toastStyle: BevyStyle = {
+const rowStyle: BevyStyle = {
   positionType: "absolute",
   top: 60,
   left: 0,
@@ -42,8 +46,12 @@ const toastStyle: BevyStyle = {
   flexDirection: "row",
 };
 
+const contentStyle: BevyStyle = {
+  padding: { top: 6, bottom: 6, left: 20, right: 20 },
+};
+
 const textStyle: BevyStyle = {
-  color: "#cdd6f4",
-  fontSize: 24,
+  color: Colors.textDark,
+  fontSize: FontSizes.title,
   fontWeight: "bold",
 };

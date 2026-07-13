@@ -6,6 +6,7 @@ import { useEffect, useState } from "react";
 import { BevyStyle } from "bevy-react/jsx";
 import { bevy, EditorPlayerInfo } from "../bevy";
 import { Radio } from "../components/Radio";
+import { Colors, FontSizes, Scrollbar } from "../theme";
 import { SIZE_OPTIONS } from "./constants";
 
 export function BordersPainter() {
@@ -22,16 +23,16 @@ export function BordersPainter() {
   }, [size, player]);
 
   return (
-    <node style={panelStyle}>
+    <node style={palettesStyle}>
       <Radio
         label="Brush size"
         options={SIZE_OPTIONS}
         value={size}
         onChange={setSize}
       />
-      <node style={groupStyle}>
+      <node style={cardStyle}>
         <text style={labelStyle}>Player</text>
-        <node style={playersStyle}>
+        <node style={optionsStyle}>
           {players.map((entry) => (
             <button
               key={entry.id}
@@ -62,54 +63,63 @@ export function BordersPainter() {
   );
 }
 
-const panelStyle: BevyStyle = {
-  flexDirection: "column",
-  gap: 10,
+const palettesStyle: BevyStyle = {
+  flexDirection: "row",
+  alignItems: "flexStart",
+  gap: 12,
 };
 
-const groupStyle: BevyStyle = {
+const cardStyle: BevyStyle = {
   flexDirection: "column",
-  gap: 4,
+  minWidth: 140,
+  maxHeight: 250,
+  borderRadius: 8,
+  backgroundColor: Colors.amberCard,
+  overflowX: "clip",
+  overflowY: "clip",
 };
 
 const labelStyle: BevyStyle = {
-  color: "#a6adc8",
-  fontSize: 12,
+  color: Colors.textDark,
+  fontSize: FontSizes.md,
   fontWeight: "bold",
+  textAlign: "center",
+  padding: { top: 4, bottom: 4, left: 12, right: 12 },
+  border: { bottom: 2 },
+  borderColor: Colors.borderDark,
 };
 
-const playersStyle: BevyStyle = {
-  flexDirection: "row",
-  flexWrap: "wrap",
-  gap: 4,
+const optionsStyle: BevyStyle = {
+  flexDirection: "column",
+  overflowY: "scroll",
+  scrollbar: Scrollbar,
 };
 
 const optionStyle: BevyStyle = {
   flexDirection: "row",
   alignItems: "center",
   gap: 6,
-  padding: { top: 3, bottom: 3, left: 8, right: 8 },
-  borderRadius: 4,
-  backgroundColor: "#313244",
+  padding: { top: 4, bottom: 4, left: 8, right: 8 },
 };
 
 const selectedStyle: BevyStyle = {
   ...optionStyle,
-  backgroundColor: "#5a7fd6",
+  backgroundColor: Colors.successSelected,
 };
 
 const hoverStyle: BevyStyle = {
-  backgroundColor: "#89b4fa",
+  backgroundColor: Colors.successHover,
 };
 
 const swatchStyle: BevyStyle = {
   width: 14,
   height: 14,
   border: 2,
-  borderRadius: 3,
+  borderRadius: 7,
 };
 
 const optionTextStyle: BevyStyle = {
-  color: "#cdd6f4",
-  fontSize: 12,
+  color: Colors.textDark,
+  fontSize: FontSizes.xs,
+  fontWeight: "semibold",
 };
