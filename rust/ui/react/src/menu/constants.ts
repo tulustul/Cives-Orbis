@@ -1,16 +1,15 @@
-// New-game presets, mirroring the TS original (src/ui/gameMenu/NewGameMenu.tsx).
+// New-game presets. Sizes are in grid cells of the spherical world (the old
+// rectangular width x height presets mapped to roughly the same tile counts).
 // Module-level constants so Radio's identity check matches the selected size.
 
 import type { Choice } from "../components/Radio";
 
-export type MapSize = { width: number; height: number };
-
-export const MAP_SIZE_OPTIONS: Choice<MapSize>[] = [
-  { label: "Tiny", value: { width: 30, height: 20 } },
-  { label: "Small", value: { width: 50, height: 35 } },
-  { label: "Medium", value: { width: 80, height: 55 } },
-  { label: "Large", value: { width: 130, height: 80 } },
-  { label: "Huge", value: { width: 200, height: 140 } },
+export const MAP_SIZE_OPTIONS: Choice<number>[] = [
+  { label: "Tiny", value: 1_000 },
+  { label: "Small", value: 2_000 },
+  { label: "Medium", value: 5_000 },
+  { label: "Large", value: 10_000 },
+  { label: "Huge", value: 25_000 },
 ];
 
 export const DEFAULT_MAP_SIZE = MAP_SIZE_OPTIONS[2].value;

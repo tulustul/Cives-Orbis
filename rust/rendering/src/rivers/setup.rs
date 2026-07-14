@@ -1,41 +1,46 @@
+//! River ribbon meshes: each river's corner path (plus a widening delta at
+//! sea mouths) becomes a Catmull-Rom-smoothed triangle strip hugging the
+//! sphere, lifted slightly above the terrain.
+
 use std::hash::{DefaultHasher, Hash, Hasher};
 
 use bevy::asset::RenderAssetUsages;
+use bevy::camera::visibility::NoFrustumCulling;
 use bevy::image::{
     ImageAddressMode, ImageFilterMode, ImageLoaderSettings, ImageSampler, ImageSamplerDescriptor,
 };
 use bevy::math::cubic_splines::CubicCardinalSpline;
 use bevy::mesh::{Indices, PrimitiveTopology};
 use bevy::prelude::*;
-use bevy::sprite_render::MeshMaterial2d;
 use data::{CornerId, MapData, River, SeaLevel};
 use rand::{Rng, SeedableRng};
 use rand_pcg::Pcg64Mcg;
 
-use crate::layout::{HEX_SIZE, corner_position, tile_center};
+use crate::globe::{ATTRIBUTE_ANCHOR_CELL, CELL_SPACING, GlobeShaderParams, globe_radius};
 use crate::rivers::{RiverMaterial, RiverParams};
-use crate::terrain::TerrainTileData;
+use crate::terrain::TerrainCellData;
 use crate::{MapScoped, WorldMap};
 
-const RIVER_Z: f32 = 5.0;
 const BASE_WIDTH: f32 = 16.0;
 const WIDTH_PER_FLOW: f32 = 12.0;
 const SAMPLES_PER_SEGMENT: usize = 8;
-const CORNER_JITTER: f32 = 0.15 * HEX_SIZE;
+const CORNER_JITTER: f32 = 0.00 * CELL_SPACING;
 /// World length one repeat of the water texture covers along the flow.
 const RIVER_TEX_LEN: f32 = 220.0;
 const SCROLL_SPEED: f32 = 0.1;
 const RIVER_TINT: Vec4 = Vec4::new(0.55, 0.75, 0.95, 1.0);
-/// How far past the mouth corner the delta reaches into the water tile.
-const DELTA_REACH: f32 = 0.7 * HEX_SIZE;
+/// How far past the mouth corner the delta reaches into the water cell.
+const DELTA_REACH: f32 = 0.7 * CELL_SPACING;
 const DELTA_SEGMENTS: usize = 2;
 const DELTA_WIDEN: f32 = 6.4;
+/// Ribbons float this far above the terrain surface.
+const SURFACE_LIFT: f32 = 3.0;
 
 pub fn spawn_rivers(
     mut commands: Commands,
     map: Res<WorldMap>,
     asset_server: Res<AssetServer>,
-    tile_data: Res<TerrainTileData>,
+    cell_data: Res<TerrainCellData>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<RiverMaterial>>,
 ) {
@@ -53,33 +58,39 @@ pub fn spawn_rivers(
             });
         })
         .load("textures/terrain/water.ktx2");
+    let radius = globe_radius(map.0.grid.cell_count);
     let material = materials.add(RiverMaterial {
         params: RiverParams {
             tint: RIVER_TINT,
-            map_size: Vec2::new(map.0.width as f32, map.0.height as f32),
-            hex_size: HEX_SIZE,
             scroll_speed: SCROLL_SPEED,
         },
         water_texture: water,
-        tile_data: tile_data.0.clone(),
+        globe: GlobeShaderParams::identity(radius),
+        cell_data: cell_data.0.clone(),
     });
     for river in &map.0.rivers.rivers {
         commands.spawn((
             MapScoped,
-            Mesh2d(meshes.add(build_river_mesh(river, &map.0))),
-            MeshMaterial2d(material.clone()),
-            Transform::from_xyz(0.0, 0.0, RIVER_Z),
+            Mesh3d(meshes.add(build_river_mesh(river, &map.0, radius))),
+            MeshMaterial3d(material.clone()),
+            NoFrustumCulling,
         ));
     }
 }
 
-pub(crate) fn corner_jitter(corner: CornerId) -> Vec2 {
+/// World position of a river corner: the grid corner pushed by a stable
+/// per-corner tangent jitter.
+pub(crate) fn corner_position(map: &MapData, corner: CornerId, radius: f32) -> Vec3 {
+    let direction = Vec3::from(map.grid.corners[corner.0 as usize]);
     let mut hasher = DefaultHasher::new();
     corner.hash(&mut hasher);
     let mut rng = Pcg64Mcg::seed_from_u64(hasher.finish());
     let angle = rng.random::<f32>() * std::f32::consts::TAU;
-    let radius = rng.random::<f32>() * CORNER_JITTER;
-    Vec2::from_angle(angle) * radius
+    let jitter_radius = rng.random::<f32>() * CORNER_JITTER;
+    let east = direction.cross(Vec3::Z).normalize_or(Vec3::X);
+    let north = direction.cross(east);
+    let offset = (east * angle.cos() + north * angle.sin()) * jitter_radius / radius;
+    (direction + offset).normalize() * radius
 }
 
 fn flow_at(river: &River, t: f32) -> f32 {
@@ -109,37 +120,38 @@ fn width_envelope(river: &River, t: f32) -> f32 {
     factor
 }
 
-/// Average center of the water tiles the mouth corner touches — where the
+/// Average center of the water cells the mouth corner touches — where the
 /// delta aims.
-fn delta_target(map: &MapData, mouth: CornerId) -> Option<Vec2> {
-    let mut sum = Vec2::ZERO;
+fn delta_target(map: &MapData, mouth: CornerId, radius: f32) -> Option<Vec3> {
+    let mut sum = Vec3::ZERO;
     let mut count = 0;
-    for (x, y) in mouth.touching_tiles() {
-        if x < 0 || y < 0 || x >= map.width as i32 || y >= map.height as i32 {
+    for &cell in &map.grid.corner_cells[mouth.0 as usize] {
+        if map.get(cell).sea_level == SeaLevel::None {
             continue;
         }
-        if map.get(x as u32, y as u32).sea_level == SeaLevel::None {
-            continue;
-        }
-        sum += tile_center(x as u32, y as u32);
+        sum += Vec3::from(map.grid.centers[cell.0 as usize]);
         count += 1;
     }
-    (count > 0).then(|| sum / count as f32)
+    (count > 0).then(|| sum.normalize() * radius)
 }
 
-fn build_river_mesh(river: &River, map: &MapData) -> Mesh {
-    let mut points: Vec<Vec2> = river
+fn build_river_mesh(river: &River, map: &MapData, radius: f32) -> Mesh {
+    let mut points: Vec<Vec3> = river
         .path
         .iter()
-        .map(|&corner| corner_position(corner) + corner_jitter(corner))
+        .map(|&corner| corner_position(map, corner, radius))
         .collect();
 
     let mut delta_segments = 0;
-    if let Some(target) = river.mouth.and_then(|mouth| delta_target(map, mouth)) {
+    if let Some(target) = river
+        .mouth
+        .and_then(|mouth| delta_target(map, mouth, radius))
+    {
         let last = *points.last().unwrap();
-        let direction = (target - last).normalize_or(Vec2::X);
+        let direction = (target - last).normalize_or(Vec3::X);
         for i in 1..=DELTA_SEGMENTS {
-            points.push(last + direction * DELTA_REACH * i as f32 / DELTA_SEGMENTS as f32);
+            let point = last + direction * DELTA_REACH * i as f32 / DELTA_SEGMENTS as f32;
+            points.push(point.normalize() * radius);
         }
         delta_segments = DELTA_SEGMENTS;
     }
@@ -154,14 +166,21 @@ fn build_river_mesh(river: &River, map: &MapData) -> Mesh {
     let mut positions = Vec::with_capacity(samples * 2);
     let mut uvs = Vec::with_capacity(samples * 2);
     let mut colors = Vec::with_capacity(samples * 2);
+    let mut cells = Vec::with_capacity(samples * 2);
     let mut indices = Vec::with_capacity((samples - 1) * 6);
 
     let mut arc = 0.0;
-    let mut previous = None;
+    let mut previous: Option<Vec3> = None;
+    // Fog anchor per sample; the hinted walk rides along the path.
+    let mut anchor = map.grid.corner_cells[river.path[0].0 as usize][0];
     for i in 0..samples {
         let t = i as f32 / SAMPLES_PER_SEGMENT as f32;
-        let position = curve.position(t);
-        let normal = curve.velocity(t).normalize_or(Vec2::X).perp();
+        let position = curve.position(t).normalize() * (radius + SURFACE_LIFT);
+        let up = position.normalize();
+        // Ribbon normal: perpendicular to the flow, in the tangent plane.
+        let normal = up
+            .cross(curve.velocity(t))
+            .normalize_or(up.cross(Vec3::X).normalize_or(Vec3::Y));
         let delta_progress = if delta_segments > 0 {
             ((t - river_segments) / delta_segments as f32).clamp(0.0, 1.0)
         } else {
@@ -176,11 +195,13 @@ fn build_river_mesh(river: &River, map: &MapData) -> Mesh {
 
         let u = arc / RIVER_TEX_LEN;
         let alpha = 1.0 - delta_progress;
+        anchor = map.grid.nearest_cell_from(anchor, up.to_array());
         for (side, v) in [(-0.5, 0.0), (0.5, 1.0)] {
             let vertex = position + normal * width * side;
-            positions.push([vertex.x, vertex.y, 0.0]);
+            positions.push(vertex.to_array());
             uvs.push([u, v]);
             colors.push([1.0, 1.0, 1.0, alpha]);
+            cells.push(anchor.0);
         }
         if i > 0 {
             let base = (i as u32 - 1) * 2;
@@ -195,5 +216,6 @@ fn build_river_mesh(river: &River, map: &MapData) -> Mesh {
     .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, positions)
     .with_inserted_attribute(Mesh::ATTRIBUTE_UV_0, uvs)
     .with_inserted_attribute(Mesh::ATTRIBUTE_COLOR, colors)
+    .with_inserted_attribute(ATTRIBUTE_ANCHOR_CELL, cells)
     .with_inserted_indices(Indices::U32(indices))
 }

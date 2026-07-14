@@ -13,19 +13,17 @@ import {
   DEFAULT_MAP_SIZE,
   DEFAULT_SEA_LEVEL,
   MAP_SIZE_OPTIONS,
-  MapSize,
   SEA_LEVEL_OPTIONS,
 } from "./constants";
 
 export function NewGameMenu() {
   const setView = useMenuStore((state) => state.setView);
-  const [mapSize, setMapSize] = useState<MapSize>(DEFAULT_MAP_SIZE);
+  const [mapSize, setMapSize] = useState(DEFAULT_MAP_SIZE);
   const [seaLevel, setSeaLevel] = useState(DEFAULT_SEA_LEVEL);
 
   const start = () => {
     bevy.game.new({
-      width: mapSize.width,
-      height: mapSize.height,
+      cells: mapSize,
       seaLevel,
     });
   };

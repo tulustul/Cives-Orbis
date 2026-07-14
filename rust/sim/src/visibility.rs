@@ -1,4 +1,4 @@
-//! Per-player map knowledge: which tiles are in view and which were ever
+//! Per-player map knowledge: which cells are in view and which were ever
 //! seen (the TS `PlayerCore.visibleTiles`/`exploredTiles` and
 //! `updateVisibleTiles`). Recomputed by the sim mutators themselves so the
 //! state is always consistent after a spawn, move or turn.
@@ -16,7 +16,7 @@ impl GameState {
     /// and folds it into the permanent explored set.
     pub fn update_visibility(&mut self, map: &data::MapData) {
         for player in &mut self.players {
-            player.visible_tiles.clear();
+            player.visible_cells.clear();
         }
         for unit in &self.units {
             // Tests build unit-only states without players; skip those.
@@ -24,11 +24,11 @@ impl GameState {
                 continue;
             };
             player
-                .visible_tiles
-                .extend(map.tiles_in_range(unit.tile.0, unit.tile.1, unit.sight_range()));
+                .visible_cells
+                .extend(map.grid.cells_within(unit.cell, unit.sight_range()));
         }
         for player in &mut self.players {
-            player.explored_tiles.extend(player.visible_tiles.iter().copied());
+            player.explored_cells.extend(player.visible_cells.iter().copied());
         }
     }
 
@@ -36,7 +36,7 @@ impl GameState {
     /// sets untouched (the TS editor `revealMap`).
     pub fn explore_all(&mut self, map: &data::MapData) {
         for player in &mut self.players {
-            player.explored_tiles.extend(map.coords());
+            player.explored_cells.extend(map.grid.cells());
         }
     }
 }
@@ -44,54 +44,65 @@ impl GameState {
 #[cfg(test)]
 mod tests {
     use crate::GameState;
-    use crate::movement::tests::land_map;
+    use crate::movement::tests::{cell_at_distance, land_map};
+    use data::CellId;
+    use std::collections::HashSet;
 
     #[test]
     fn new_game_reveals_the_starting_area() {
-        let map = land_map(12, 12);
-        let state = GameState::new_game(7, &map, &[(5, 5)]);
+        let map = land_map(500);
+        let start = CellId(123);
+        let state = GameState::new_game(7, &map, &[start]);
         let player = state.tracked_player().unwrap();
-        // A radius-2 hex disk holds 19 tiles.
-        assert_eq!(player.visible_tiles.len(), 19);
-        assert_eq!(player.explored_tiles, player.visible_tiles);
-        assert!(player.visible_tiles.contains(&(5, 5)));
-        assert!(player.visible_tiles.contains(&(7, 5)));
-        assert!(!player.visible_tiles.contains(&(8, 5)));
+        // Settlers see 2 cells far: exactly the radius-2 BFS disk.
+        let expected: HashSet<CellId> = map.grid.cells_within(start, 2).into_iter().collect();
+        assert_eq!(player.visible_cells, expected);
+        assert_eq!(player.explored_cells, player.visible_cells);
+        assert!(player.visible_cells.contains(&start));
+        let outside = cell_at_distance(&map, start, 3);
+        assert!(!player.visible_cells.contains(&outside));
     }
 
     #[test]
     fn movement_shifts_visible_but_explored_is_permanent() {
-        let map = land_map(20, 5);
-        let mut state = GameState::new_game(7, &map, &[(2, 2)]);
+        let map = land_map(500);
+        let start = CellId(123);
+        let dest = cell_at_distance(&map, start, 6);
+        let mut state = GameState::new_game(7, &map, &[start]);
         let unit = state.units[0].id;
-        state.units[0].path = crate::find_path(&map, &state.units[0], (6, 2));
-        state.move_along_path(unit, &map); // 2 AP -> (4, 2)
+        state.units[0].path = crate::find_path(&map, &state.units[0], dest);
+        state.move_along_path(unit, &map); // 2 AP -> 2 cells in
         state.next_turn(&map); // continuation runs before the refill: stays put
-        state.next_turn(&map); // continues to (6, 2)
+        state.next_turn(&map);
+        state.next_turn(&map);
 
-        assert_eq!(state.unit(unit).unwrap().tile, (6, 2));
+        assert_eq!(state.unit(unit).unwrap().cell, dest);
         let player = state.tracked_player().unwrap();
-        assert!(player.visible_tiles.contains(&(6, 2)));
-        // The start is 4 tiles behind — out of sight, but still explored.
-        assert!(!player.visible_tiles.contains(&(2, 2)));
-        assert!(player.explored_tiles.contains(&(2, 2)));
+        assert!(player.visible_cells.contains(&dest));
+        // The start is 6 cells behind — out of sight, but still explored.
+        assert!(!player.visible_cells.contains(&start));
+        assert!(player.explored_cells.contains(&start));
     }
 
     #[test]
     fn explore_all_reveals_everything_but_not_into_view() {
-        let map = land_map(9, 7);
-        let mut state = GameState::new_game(7, &map, &[(4, 3)]);
+        let map = land_map(500);
+        let start = CellId(42);
+        let mut state = GameState::new_game(7, &map, &[start]);
         state.explore_all(&map);
         let player = state.tracked_player().unwrap();
-        assert_eq!(player.explored_tiles.len(), 9 * 7);
-        assert_eq!(player.visible_tiles.len(), 19);
+        assert_eq!(player.explored_cells.len(), 500);
+        assert_eq!(
+            player.visible_cells.len(),
+            map.grid.cells_within(start, 2).len()
+        );
     }
 
     #[test]
     fn playerless_states_do_not_panic() {
-        let map = land_map(8, 5);
+        let map = land_map(500);
         let mut state = GameState::default();
-        state.spawn_unit("unit_settler", (2, 2), crate::PlayerId(0));
+        state.spawn_unit("unit_settler", CellId(2), crate::PlayerId(0));
         state.update_visibility(&map);
         assert!(state.tracked_player().is_none());
     }

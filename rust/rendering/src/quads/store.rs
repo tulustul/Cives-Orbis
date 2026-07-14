@@ -1,26 +1,26 @@
-//! Retained store of textured world-space quads, bucketed into map chunks for
-//! baked-mesh rendering. ECS-free core: plain data plus a dirty-chunk set the
-//! rebake system drains each frame.
+//! Retained store of textured world quads anchored to the sphere surface,
+//! bucketed into cube-face chunks for baked-mesh rendering. ECS-free core:
+//! plain data plus a dirty-chunk set the rebake system drains each frame.
 
 use std::collections::{HashMap, HashSet};
 
 use bevy::prelude::*;
+use data::CellId;
 
-use crate::layout::{HEX_SIZE, ROW_STEP, world_to_tile_clamped};
-
-/// Tiles per chunk edge (chunks are `CHUNK_TILES` × `CHUNK_TILES` tiles).
-pub const CHUNK_TILES: u32 = 4;
+use crate::globe::ChunkGrid;
 
 /// Stable handle to a quad in the [`QuadStore`]. Ids are monotonic and never
 /// reused, so a stale id held after `remove` simply misses.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct QuadId(pub(crate) u64);
 
-/// One textured rectangle, positioned by its bottom-center point.
+/// One textured billboard, positioned by its bottom-center point on the
+/// sphere surface (world units). The vertex shader bends the base through
+/// the globe transform, then extrudes toward the camera.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct StaticQuad {
-    /// World-space bottom-center; also the y-sort key within a chunk.
-    pub base: Vec2,
+    /// World-space bottom-center on the sphere (|base| ≈ radius).
+    pub base: Vec3,
     /// World-space width and height. Producers own aspect-ratio math.
     pub size: Vec2,
     /// Texture-array layer index (see `DecorLayer`).
@@ -29,6 +29,8 @@ pub struct StaticQuad {
     pub flip_x: bool,
     /// Linear RGB multiplier; the vertex color's alpha slot carries `layer`.
     pub tint: Vec3,
+    /// The cell the quad belongs to — the fog anchor.
+    pub cell: CellId,
 }
 
 struct Slot {
@@ -40,9 +42,7 @@ struct Slot {
 /// chunk is rendered as one baked mesh, rebuilt when its content changes.
 #[derive(Resource)]
 pub struct QuadStore {
-    map_width: u32,
-    map_height: u32,
-    cols: u32,
+    grid: ChunkGrid,
     chunks: Vec<Vec<(QuadId, StaticQuad)>>,
     slots: HashMap<QuadId, Slot>,
     dirty: HashSet<u32>,
@@ -50,14 +50,10 @@ pub struct QuadStore {
 }
 
 impl QuadStore {
-    pub fn new(map_width: u32, map_height: u32) -> Self {
-        let cols = map_width.div_ceil(CHUNK_TILES);
-        let rows = map_height.div_ceil(CHUNK_TILES);
+    pub fn new(grid: ChunkGrid) -> Self {
         Self {
-            map_width,
-            map_height,
-            cols,
-            chunks: (0..cols * rows).map(|_| Vec::new()).collect(),
+            grid,
+            chunks: (0..grid.chunk_count()).map(|_| Vec::new()).collect(),
             slots: HashMap::new(),
             dirty: HashSet::new(),
             next_id: 0,
@@ -127,29 +123,17 @@ impl QuadStore {
         }
     }
 
-    /// Chunk containing the world point; off-map points clamp to edge chunks.
-    pub fn chunk_index(&self, base: Vec2) -> u32 {
-        let (x, y) = world_to_tile_clamped(self.map_width, self.map_height, base);
-        (y / CHUNK_TILES) * self.cols + x / CHUNK_TILES
+    /// Chunk containing the world point (by its direction from the center).
+    pub fn chunk_index(&self, base: Vec3) -> u32 {
+        self.grid.chunk_of(base.normalize_or(Vec3::Z))
     }
 
     pub fn chunk_count(&self) -> usize {
         self.chunks.len()
     }
 
-    pub fn cols(&self) -> u32 {
-        self.cols
-    }
-
     pub fn chunk_quads(&self, chunk: u32) -> &[(QuadId, StaticQuad)] {
         &self.chunks[chunk as usize]
-    }
-
-    /// World y of the bottom edge of the chunk's lowest tile row.
-    pub fn chunk_bottom_y(&self, chunk: u32) -> f32 {
-        let row = chunk / self.cols;
-        let last_tile_row = (row * CHUNK_TILES + CHUNK_TILES - 1).min(self.map_height - 1);
-        -ROW_STEP * last_tile_row as f32 - HEX_SIZE
     }
 
     /// Chunks touched since the last drain, sorted for deterministic rebakes.
@@ -163,67 +147,65 @@ impl QuadStore {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::layout::tile_center;
 
-    fn quad_at(base: Vec2) -> StaticQuad {
+    fn store() -> QuadStore {
+        QuadStore::new(ChunkGrid { m: 2 })
+    }
+
+    fn quad_at(base: Vec3) -> StaticQuad {
         StaticQuad {
             base,
             size: Vec2::new(50.0, 50.0),
             layer: 1,
             flip_x: false,
             tint: Vec3::ONE,
+            cell: CellId(0),
         }
     }
 
     #[test]
     fn insert_returns_unique_ids_and_dirties_the_chunk() {
-        let mut store = QuadStore::new(16, 16);
-        let a = store.insert(quad_at(tile_center(0, 0)));
-        let b = store.insert(quad_at(tile_center(1, 0)));
+        let mut store = store();
+        let base = Vec3::new(1000.0, 10.0, 10.0);
+        let a = store.insert(quad_at(base));
+        let b = store.insert(quad_at(base + Vec3::Y * 5.0));
         assert_ne!(a, b);
-        assert_eq!(store.drain_dirty(), vec![0]);
-        assert_eq!(store.chunk_quads(0).len(), 2);
+        let chunk = store.chunk_index(base);
+        assert_eq!(store.drain_dirty(), vec![chunk]);
+        assert_eq!(store.chunk_quads(chunk).len(), 2);
     }
 
     #[test]
     fn remove_empties_chunk_and_dirties_it() {
-        let mut store = QuadStore::new(16, 16);
-        let id = store.insert(quad_at(tile_center(0, 0)));
+        let mut store = store();
+        let base = Vec3::new(1000.0, 10.0, 10.0);
+        let id = store.insert(quad_at(base));
         store.drain_dirty();
         store.remove(id);
-        assert_eq!(store.drain_dirty(), vec![0]);
-        assert!(store.chunk_quads(0).is_empty());
+        let chunk = store.chunk_index(base);
+        assert_eq!(store.drain_dirty(), vec![chunk]);
+        assert!(store.chunk_quads(chunk).is_empty());
     }
 
     #[test]
     fn swap_remove_fixes_up_moved_slot() {
-        let mut store = QuadStore::new(16, 16);
-        let first = store.insert(quad_at(tile_center(0, 0)));
-        let _second = store.insert(quad_at(tile_center(1, 0)));
-        let third = store.insert(quad_at(tile_center(2, 0)));
+        let mut store = store();
+        let base = Vec3::new(1000.0, 10.0, 10.0);
+        let first = store.insert(quad_at(base));
+        let _second = store.insert(quad_at(base + Vec3::Y * 2.0));
+        let third = store.insert(quad_at(base + Vec3::Y * 4.0));
         store.remove(first);
-        // `third` was swapped into `first`'s slot; updating it must hit the
-        // right entry.
-        let moved = quad_at(tile_center(3, 0));
+        let moved = quad_at(base + Vec3::Y * 8.0);
         store.update(third, moved);
-        let quads = store.chunk_quads(0);
+        let quads = store.chunk_quads(store.chunk_index(base));
         assert_eq!(quads.len(), 2);
         assert!(quads.iter().any(|&(id, quad)| id == third && quad == moved));
     }
 
     #[test]
-    fn update_same_chunk_dirties_one_chunk_only() {
-        let mut store = QuadStore::new(64, 64);
-        let id = store.insert(quad_at(tile_center(1, 1)));
-        store.drain_dirty();
-        store.update(id, quad_at(tile_center(2, 2)));
-        assert_eq!(store.drain_dirty(), vec![0]);
-    }
-
-    #[test]
     fn update_with_identical_quad_dirties_nothing() {
-        let mut store = QuadStore::new(16, 16);
-        let quad = quad_at(tile_center(0, 0));
+        let mut store = store();
+        let quad = quad_at(Vec3::new(1000.0, 10.0, 10.0));
         let id = store.insert(quad);
         store.drain_dirty();
         store.update(id, quad);
@@ -232,37 +214,27 @@ mod tests {
 
     #[test]
     fn update_across_chunks_dirties_both_and_preserves_id() {
-        let mut store = QuadStore::new(64, 64);
-        let id = store.insert(quad_at(tile_center(1, 1)));
+        let mut store = store();
+        let near = Vec3::new(1000.0, 10.0, 10.0);
+        let far = Vec3::new(-10.0, 1000.0, -10.0);
+        let id = store.insert(quad_at(near));
         store.drain_dirty();
-        let far = quad_at(tile_center(20, 20));
-        let far_chunk = store.chunk_index(far.base);
-        store.update(id, far);
-        assert_eq!(store.drain_dirty(), vec![0, far_chunk]);
-        assert!(store.chunk_quads(0).is_empty());
-        assert!(
-            store
-                .chunk_quads(far_chunk)
-                .iter()
-                .any(|&(quad_id, _)| quad_id == id)
-        );
-    }
-
-    #[test]
-    fn off_map_bases_clamp_into_edge_chunks() {
-        let mut store = QuadStore::new(16, 16);
-        let far_out = tile_center(15, 15) + Vec2::new(10_000.0, -10_000.0);
-        store.insert(quad_at(far_out));
-        let last_chunk = store.chunk_count() as u32 - 1;
-        assert_eq!(store.chunk_quads(last_chunk).len(), 1);
+        store.update(id, quad_at(far));
+        let (from, to) = (store.chunk_index(near), store.chunk_index(far));
+        let mut expected = vec![from, to];
+        expected.sort_unstable();
+        assert_eq!(store.drain_dirty(), expected);
+        assert!(store.chunk_quads(from).is_empty());
+        assert!(store.chunk_quads(to).iter().any(|&(quad_id, _)| quad_id == id));
     }
 
     #[test]
     fn ids_are_never_reused_after_remove() {
-        let mut store = QuadStore::new(16, 16);
-        let first = store.insert(quad_at(tile_center(0, 0)));
+        let mut store = store();
+        let base = Vec3::new(1000.0, 10.0, 10.0);
+        let first = store.insert(quad_at(base));
         store.remove(first);
-        let second = store.insert(quad_at(tile_center(0, 0)));
+        let second = store.insert(quad_at(base));
         assert_ne!(first, second);
     }
 }

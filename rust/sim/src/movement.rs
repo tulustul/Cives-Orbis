@@ -4,7 +4,7 @@
 //! and roads don't exist yet; ZOC is inert in the TS original and is not
 //! ported.
 
-use data::{LandForm, MapData, SeaLevel};
+use data::{CellId, LandForm, MapData, SeaLevel};
 
 use crate::{GameState, UnitId};
 
@@ -14,20 +14,19 @@ const RIVER_CROSSING_COST: u32 = 6;
 const ALONG_RIVER_COST: u32 = 1;
 
 /// Cost in half-AP for a land unit to move from `from` onto the adjacent
-/// tile `to`; `None` = impassable (water, mountains) or not adjacent.
-pub fn move_cost_half(map: &MapData, from: (u32, u32), to: (u32, u32)) -> Option<u32> {
-    let direction = map.direction_to(from, to)?;
-    let target = map.get(to.0, to.1);
+/// cell `to`; `None` = impassable (water, mountains) or not adjacent.
+pub fn move_cost_half(map: &MapData, from: CellId, to: CellId) -> Option<u32> {
+    let edge = map.grid.edge_between(from, to)?;
+    let target = map.get(to);
     if target.sea_level != SeaLevel::None || target.land_form == LandForm::Mountains {
         return None;
     }
-    let source = map.get(from.0, from.1);
     // Branch order mirrors the TS original: hills skip the river cases.
     let mut cost = if target.land_form == LandForm::Hills {
         HILLS_COST
-    } else if source.river_parts.contains(&direction) {
+    } else if map.has_river(edge) {
         RIVER_CROSSING_COST
-    } else if !source.river_parts.is_empty() && !target.river_parts.is_empty() {
+    } else if map.cell_touches_river(from) && map.cell_touches_river(to) {
         ALONG_RIVER_COST
     } else {
         BASE_COST
@@ -42,8 +41,8 @@ impl GameState {
     /// Walks the unit's stored path as far as its action points allow,
     /// re-validating every step (the map may have been edited since the path
     /// was found — a blocked step clears the rest of the path). Returns the
-    /// tiles stepped onto.
-    pub fn move_along_path(&mut self, id: UnitId, map: &MapData) -> Vec<(u32, u32)> {
+    /// cells stepped onto.
+    pub fn move_along_path(&mut self, id: UnitId, map: &MapData) -> Vec<CellId> {
         let Some(unit) = self.unit_mut(id) else {
             return Vec::new();
         };
@@ -56,12 +55,12 @@ impl GameState {
                 unit.path = None;
                 break;
             };
-            let Some(cost) = move_cost_half(map, unit.tile, next) else {
+            let Some(cost) = move_cost_half(map, unit.cell, next) else {
                 unit.path = None;
                 break;
             };
             unit.ap_half_left -= cost.min(unit.ap_half_left);
-            unit.tile = next;
+            unit.cell = next;
             stepped.push(next);
             let turn = &mut path.turns[0];
             turn.remove(0);
@@ -86,51 +85,79 @@ impl GameState {
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
-    use data::TileDirection;
+    use data::SphereGrid;
 
-    /// An all-land plains map.
-    pub(crate) fn land_map(width: u32, height: u32) -> MapData {
-        let mut map = MapData::new(width, height);
-        for (x, y) in map.coords() {
-            map.get_mut(x, y).sea_level = SeaLevel::None;
+    /// An all-land plains map on a seeded 500-cell (or given size) globe.
+    pub(crate) fn land_map(cells: u32) -> MapData {
+        let mut map = MapData::new(SphereGrid::build(cells, 1));
+        for cell in map.grid.cells() {
+            map.get_mut(cell).sea_level = SeaLevel::None;
         }
         map
     }
 
+    /// Some cell exactly `hops` BFS steps from `from`.
+    pub(crate) fn cell_at_distance(map: &MapData, from: CellId, hops: u32) -> CellId {
+        let inner = map.grid.cells_within(from, hops - 1);
+        *map.grid
+            .cells_within(from, hops)
+            .iter()
+            .find(|cell| inner.binary_search(cell).is_err())
+            .expect("no cell at that distance")
+    }
+
+    /// Flags a river on some boundary edge of `cell` that is not shared with
+    /// any of the `avoid` cells — the cell "touches" a river without putting
+    /// one across the walked edges.
+    pub(crate) fn touch_river(map: &mut MapData, cell: CellId, avoid: &[CellId]) {
+        let slot = (0..map.grid.degree(cell))
+            .find(|&i| !avoid.contains(&map.grid.neighbours(cell)[i]))
+            .expect("no free edge for a river");
+        let edge = map.grid.edges_of(cell)[slot];
+        map.river_edges[edge.0 as usize] = true;
+    }
+
     #[test]
     fn cost_table() {
-        let mut map = land_map(10, 10);
+        let mut map = land_map(500);
+        let from = CellId(100);
+        let to = map.grid.neighbours(from)[0];
         // Plains.
-        assert_eq!(move_cost_half(&map, (2, 4), (3, 4)), Some(BASE_COST));
+        assert_eq!(move_cost_half(&map, from, to), Some(BASE_COST));
         // Hills.
-        map.get_mut(3, 4).land_form = LandForm::Hills;
-        assert_eq!(move_cost_half(&map, (2, 4), (3, 4)), Some(HILLS_COST));
+        map.get_mut(to).land_form = LandForm::Hills;
+        assert_eq!(move_cost_half(&map, from, to), Some(HILLS_COST));
         // Forest doubles.
-        map.get_mut(3, 4).forest = true;
-        assert_eq!(move_cost_half(&map, (2, 4), (3, 4)), Some(HILLS_COST * 2));
-        map.get_mut(3, 4).land_form = LandForm::Plains;
-        assert_eq!(move_cost_half(&map, (2, 4), (3, 4)), Some(BASE_COST * 2));
-        map.get_mut(3, 4).forest = false;
-        // Crossing a river edge.
-        map.get_mut(2, 4).river_parts = vec![TileDirection::E];
-        assert_eq!(move_cost_half(&map, (2, 4), (3, 4)), Some(RIVER_CROSSING_COST));
-        // Moving along a river (both tiles have river parts, not across).
-        map.get_mut(2, 4).river_parts = vec![TileDirection::W];
-        map.get_mut(3, 4).river_parts = vec![TileDirection::W];
-        assert_eq!(move_cost_half(&map, (2, 4), (3, 4)), Some(ALONG_RIVER_COST));
+        map.get_mut(to).forest = true;
+        assert_eq!(move_cost_half(&map, from, to), Some(HILLS_COST * 2));
+        map.get_mut(to).land_form = LandForm::Plains;
+        assert_eq!(move_cost_half(&map, from, to), Some(BASE_COST * 2));
+        map.get_mut(to).forest = false;
+        // Crossing a river on the shared edge.
+        let edge = map.grid.edge_between(from, to).unwrap();
+        map.river_edges[edge.0 as usize] = true;
+        assert_eq!(move_cost_half(&map, from, to), Some(RIVER_CROSSING_COST));
+        // Moving along a river (both cells touch one, not across it).
+        map.river_edges[edge.0 as usize] = false;
+        touch_river(&mut map, from, &[to]);
+        touch_river(&mut map, to, &[from]);
+        assert_eq!(move_cost_half(&map, from, to), Some(ALONG_RIVER_COST));
         // Hills ignore rivers (TS branch order).
-        map.get_mut(3, 4).land_form = LandForm::Hills;
-        assert_eq!(move_cost_half(&map, (2, 4), (3, 4)), Some(HILLS_COST));
+        map.get_mut(to).land_form = LandForm::Hills;
+        assert_eq!(move_cost_half(&map, from, to), Some(HILLS_COST));
     }
 
     #[test]
     fn impassable_and_non_adjacent() {
-        let mut map = land_map(10, 10);
-        map.get_mut(3, 4).land_form = LandForm::Mountains;
-        assert_eq!(move_cost_half(&map, (2, 4), (3, 4)), None);
-        map.get_mut(1, 4).sea_level = SeaLevel::Shallow;
-        assert_eq!(move_cost_half(&map, (2, 4), (1, 4)), None);
-        assert_eq!(move_cost_half(&map, (2, 4), (5, 4)), None);
-        assert_eq!(move_cost_half(&map, (2, 4), (2, 4)), None);
+        let mut map = land_map(500);
+        let from = CellId(100);
+        let neighbours: Vec<CellId> = map.grid.neighbours(from).to_vec();
+        map.get_mut(neighbours[0]).land_form = LandForm::Mountains;
+        assert_eq!(move_cost_half(&map, from, neighbours[0]), None);
+        map.get_mut(neighbours[1]).sea_level = SeaLevel::Shallow;
+        assert_eq!(move_cost_half(&map, from, neighbours[1]), None);
+        let far = cell_at_distance(&map, from, 3);
+        assert_eq!(move_cost_half(&map, from, far), None);
+        assert_eq!(move_cost_half(&map, from, from), None);
     }
 }

@@ -1,6 +1,10 @@
+//! River descriptions: directed corner paths with accumulated flow. The
+//! per-edge river flags in `MapData::river_edges` are the gameplay source of
+//! truth; these paths carry the ordering/flow detail used for rendering.
+
 use serde::{Deserialize, Serialize};
 
-use crate::corner::CornerId;
+use crate::grid::CornerId;
 
 /// Position on another river where a tributary joins: `rivers[river].path[corner]`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -17,7 +21,7 @@ pub struct River {
     pub flow: Vec<u32>,
     /// Set when this river terminates on an earlier river.
     pub joins: Option<RiverJoin>,
-    /// Set when this river terminates in a water tile: the terminal corner.
+    /// Set when this river terminates in a water cell: the terminal corner.
     pub mouth: Option<CornerId>,
 }
 

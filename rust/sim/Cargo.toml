@@ -5,6 +5,5 @@ edition.workspace = true
 
 [dependencies]
 data = { workspace = true }
-hexx = { workspace = true }
 rand = { workspace = true }
 rand_pcg = { workspace = true }

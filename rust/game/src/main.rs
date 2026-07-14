@@ -10,7 +10,9 @@ use bevy::diagnostic::{
     FrameTimeDiagnosticsPlugin, RegisterDiagnostic, SystemInformationDiagnosticsPlugin,
 };
 use bevy::prelude::*;
+use bevy::render::RenderPlugin;
 use bevy::render::diagnostic::RenderDiagnosticsPlugin;
+use bevy::render::settings::{WgpuFeatures, WgpuSettings};
 use bevy::render::view::window::screenshot::{Screenshot, save_to_disk};
 use rendering::MapRenderingPlugin;
 use ui::NewGameRequest;
@@ -40,10 +42,25 @@ fn main() {
         window.present_mode = bevy::window::PresentMode::AutoNoVsync;
     }
     App::new()
-        .add_plugins(DefaultPlugins.set(WindowPlugin {
-            primary_window: Some(window),
-            ..default()
-        }))
+        .add_plugins(
+            DefaultPlugins
+                .set(WindowPlugin {
+                    primary_window: Some(window),
+                    ..default()
+                })
+                // POLYGON_MODE_LINE + IMMEDIATES are required by Bevy's
+                // WireframePlugin (the editor's Wireframe toggle); without
+                // them the plugin silently no-ops. Native desktop backends
+                // support both.
+                .set(RenderPlugin {
+                    render_creation: WgpuSettings {
+                        features: WgpuFeatures::POLYGON_MODE_LINE | WgpuFeatures::IMMEDIATES,
+                        ..default()
+                    }
+                    .into(),
+                    ..default()
+                }),
+        )
         .add_plugins(MapRenderingPlugin)
         .add_plugins(ui::GameUiPlugin)
         .add_plugins((
@@ -81,9 +98,13 @@ fn autostart(mut commands: Commands) {
     if !autostart {
         return;
     }
+    // CIVES_CELLS overrides the autostarted world size (perf testing).
+    let cells = std::env::var("CIVES_CELLS")
+        .ok()
+        .and_then(|value| value.parse().ok())
+        .unwrap_or(5000);
     commands.insert_resource(NewGameRequest {
-        width: 100,
-        height: 60,
+        cells,
         sea_level: 0.0,
     });
 }

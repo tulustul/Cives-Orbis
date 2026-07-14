@@ -2,6 +2,7 @@
 
 use std::collections::HashSet;
 
+use data::CellId;
 use rand::{Rng, SeedableRng};
 use rand_pcg::Pcg64Mcg;
 
@@ -19,11 +20,9 @@ pub struct GameState {
     pub units: Vec<Unit>,
     /// Current turn number, starting at 1 (TS `game.turn`).
     pub turn: u32,
-    /// Tile ownership, x-major like `MapData` (`index = x * height + y`);
-    /// sized by `new_game`, empty for stateless editor maps.
-    pub tile_owners: Vec<Option<PlayerId>>,
-    /// Map height backing `tile_owners` indexing.
-    pub(crate) map_height: u32,
+    /// Cell ownership per `CellId`; sized by `new_game`, empty for stateless
+    /// editor maps.
+    pub cell_owners: Vec<Option<PlayerId>>,
     next_unit_id: u32,
 }
 
@@ -33,33 +32,31 @@ impl Default for GameState {
             players: Vec::new(),
             units: Vec::new(),
             turn: 1,
-            tile_owners: Vec::new(),
-            map_height: 0,
+            cell_owners: Vec::new(),
             next_unit_id: 0,
         }
     }
 }
 
 impl GameState {
-    /// Mirrors the TS `newGameHandler`: one player per starting tile, each
-    /// with a distinct seeded-random nation and a settler on its tile. Fewer
-    /// tiles than requested players (degenerate maps) just means fewer
+    /// Mirrors the TS `newGameHandler`: one player per starting cell, each
+    /// with a distinct seeded-random nation and a settler on its cell. Fewer
+    /// cells than requested players (degenerate maps) just means fewer
     /// players; zero is valid.
-    pub fn new_game(seed: u64, map: &data::MapData, starting_tiles: &[(u32, u32)]) -> GameState {
+    pub fn new_game(seed: u64, map: &data::MapData, starting_cells: &[CellId]) -> GameState {
         let mut rng = Pcg64Mcg::seed_from_u64(seed ^ NATION_PICK_SALT);
         let mut state = GameState {
-            tile_owners: vec![None; (map.width * map.height) as usize],
-            map_height: map.height,
+            cell_owners: vec![None; map.grid.cell_count as usize],
             ..GameState::default()
         };
         let mut available: Vec<&data::Nation> = data::nations().iter().collect();
-        for &tile in starting_tiles {
+        for &cell in starting_cells {
             if available.is_empty() {
                 break;
             }
             let nation = available.swap_remove(rng.random_range(0..available.len()));
             let player = state.add_player(nation);
-            state.spawn_unit(SETTLER_ID, tile, player);
+            state.spawn_unit(SETTLER_ID, cell, player);
         }
         state.update_visibility(map);
         state
@@ -72,13 +69,13 @@ impl GameState {
             nation_id: nation.id.clone(),
             primary_color: nation.colors.primary.clone(),
             secondary_color: nation.colors.secondary.clone(),
-            explored_tiles: HashSet::new(),
-            visible_tiles: HashSet::new(),
+            explored_cells: HashSet::new(),
+            visible_cells: HashSet::new(),
         });
         id
     }
 
-    pub fn spawn_unit(&mut self, definition_id: &str, tile: (u32, u32), player: PlayerId) -> UnitId {
+    pub fn spawn_unit(&mut self, definition_id: &str, cell: CellId, player: PlayerId) -> UnitId {
         let definition = data::unit_definitions()
             .get(definition_id)
             .unwrap_or_else(|| panic!("unknown unit definition {definition_id}"));
@@ -88,7 +85,7 @@ impl GameState {
             id,
             definition_id: definition_id.to_string(),
             player,
-            tile,
+            cell,
             ap_half_left: definition.action_points * crate::HALF_AP_PER_AP,
             path: None,
         });
@@ -129,8 +126,8 @@ mod tests {
 
     #[test]
     fn new_game_spawns_a_settler_per_player() {
-        let map = crate::movement::tests::land_map(40, 30);
-        let state = GameState::new_game(7, &map, &[(10, 10), (30, 20)]);
+        let map = crate::movement::tests::land_map(500);
+        let state = GameState::new_game(7, &map, &[CellId(10), CellId(300)]);
         assert_eq!(state.players.len(), 2);
         assert_eq!(state.units.len(), 2);
         assert_ne!(state.players[0].nation_id, state.players[1].nation_id);
@@ -138,15 +135,15 @@ mod tests {
             assert_eq!(unit.player, player.id);
             assert_eq!(unit.definition_id, SETTLER_ID);
         }
-        assert_eq!(state.units[0].tile, (10, 10));
-        assert_eq!(state.units[1].tile, (30, 20));
+        assert_eq!(state.units[0].cell, CellId(10));
+        assert_eq!(state.units[1].cell, CellId(300));
     }
 
     #[test]
     fn new_game_is_deterministic_per_seed() {
-        let map = crate::movement::tests::land_map(12, 12);
+        let map = crate::movement::tests::land_map(500);
         let nations = |seed| {
-            GameState::new_game(seed, &map, &[(1, 1), (5, 5), (9, 9)])
+            GameState::new_game(seed, &map, &[CellId(1), CellId(100), CellId(400)])
                 .players
                 .iter()
                 .map(|player| player.nation_id.clone())
@@ -157,8 +154,8 @@ mod tests {
     }
 
     #[test]
-    fn new_game_tolerates_no_starting_tiles() {
-        let map = crate::movement::tests::land_map(4, 4);
+    fn new_game_tolerates_no_starting_cells() {
+        let map = crate::movement::tests::land_map(500);
         let state = GameState::new_game(1, &map, &[]);
         assert!(state.players.is_empty());
         assert!(state.units.is_empty());
@@ -167,40 +164,49 @@ mod tests {
 
     #[test]
     fn next_turn_continues_stored_paths_and_refills() {
-        let map = crate::movement::tests::land_map(12, 5);
-        let mut state = GameState::new_game(7, &map, &[(2, 2)]);
+        let map = crate::movement::tests::land_map(500);
+        let start = CellId(17);
+        let dest = crate::movement::tests::cell_at_distance(&map, start, 6);
+        let mut state = GameState::new_game(7, &map, &[start]);
         let unit_id = state.units[0].id;
-        let path = crate::find_path(&map, &state.units[0], (8, 2)).unwrap();
+        let path = crate::find_path(&map, &state.units[0], dest).unwrap();
+        // A settler on plains walks 2 cells per turn.
+        let expected_per_turn: Vec<CellId> = path
+            .turns
+            .iter()
+            .map(|turn| *turn.last().unwrap())
+            .collect();
+        assert_eq!(expected_per_turn.len(), 3);
         state.units[0].path = Some(path);
 
         // Turn 1: the stored path is walked with the current (full) AP.
         state.next_turn(&map);
         assert_eq!(state.turn, 2);
-        assert_eq!(state.units[0].tile, (4, 2));
+        assert_eq!(state.units[0].cell, expected_per_turn[0]);
         assert_eq!(state.units[0].ap_half_left, state.units[0].max_ap_half());
         assert!(state.units[0].path.is_some());
 
         // Following turns keep walking until the destination.
         state.next_turn(&map);
-        assert_eq!(state.units[0].tile, (6, 2));
+        assert_eq!(state.units[0].cell, expected_per_turn[1]);
         state.next_turn(&map);
-        assert_eq!(state.units[0].tile, (8, 2));
+        assert_eq!(state.units[0].cell, dest);
         assert!(state.units[0].path.is_none());
 
         // Further turns leave the unit in place.
         state.next_turn(&map);
-        assert_eq!(state.units[0].tile, (8, 2));
+        assert_eq!(state.units[0].cell, dest);
         assert_eq!(state.turn, 5);
-        assert_eq!(state.unit(unit_id).unwrap().tile, (8, 2));
+        assert_eq!(state.unit(unit_id).unwrap().cell, dest);
     }
 
     #[test]
     fn next_turn_refills_units_without_paths() {
-        let map = crate::movement::tests::land_map(8, 5);
-        let mut state = GameState::new_game(7, &map, &[(2, 2)]);
+        let map = crate::movement::tests::land_map(500);
+        let mut state = GameState::new_game(7, &map, &[CellId(2)]);
         state.units[0].ap_half_left = 0;
         state.next_turn(&map);
-        assert_eq!(state.units[0].tile, (2, 2));
+        assert_eq!(state.units[0].cell, CellId(2));
         assert_eq!(state.units[0].ap_half_left, state.units[0].max_ap_half());
         assert_eq!(state.turn, 2);
     }

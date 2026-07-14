@@ -1,5 +1,7 @@
 //! Units: instances of a `data::UnitDefinition` owned by a player.
 
+use data::CellId;
+
 use crate::{PlayerId, UnitPath};
 
 /// Action points are tracked in half-points: every terrain cost is a multiple
@@ -14,7 +16,7 @@ pub struct Unit {
     pub id: UnitId,
     pub definition_id: String,
     pub player: PlayerId,
-    pub tile: (u32, u32),
+    pub cell: CellId,
     /// Action points left this turn, in half-points.
     pub ap_half_left: u32,
     /// Queued movement, consumed by [`crate::GameState::move_along_path`].
@@ -30,7 +32,7 @@ impl Unit {
         definition.action_points * HALF_AP_PER_AP
     }
 
-    /// How far this unit sees, in tiles (the TS `getVisibleTiles` range).
+    /// How far this unit sees, in cells (the TS `getVisibleTiles` range).
     pub fn sight_range(&self) -> u32 {
         let definition = data::unit_definitions()
             .get(&self.definition_id)

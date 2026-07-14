@@ -1,7 +1,8 @@
+//! Sum of simplex noise octaves, each with its own (scale, intensity).
+
 use noise::{NoiseFn, Simplex};
 use rand::Rng;
 
-/// Sum of simplex noise octaves, each with its own (scale, intensity).
 pub struct ComplexNoise {
     layers: Vec<(Simplex, f64, f64)>,
 }
@@ -15,10 +16,14 @@ impl ComplexNoise {
         Self { layers }
     }
 
-    pub fn at(&self, x: f64, y: f64) -> f64 {
+    /// Samples 3D noise at a point; the caller scales unit-sphere positions so
+    /// that one noise-space unit spans roughly one cell.
+    pub fn at3(&self, p: [f64; 3]) -> f64 {
         self.layers
             .iter()
-            .map(|(noise, scale, intensity)| noise.get([x * scale, y * scale]) * intensity)
+            .map(|(noise, scale, intensity)| {
+                noise.get([p[0] * scale, p[1] * scale, p[2] * scale]) * intensity
+            })
             .sum()
     }
 }

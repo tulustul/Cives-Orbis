@@ -2,6 +2,8 @@
 
 use std::collections::HashSet;
 
+use data::CellId;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct PlayerId(pub u32);
 
@@ -13,10 +15,10 @@ pub struct Player {
     /// `nation.colors` — players have no colors of their own).
     pub primary_color: String,
     pub secondary_color: String,
-    /// Every tile this player has ever seen — permanent, only grows (the TS
+    /// Every cell this player has ever seen — permanent, only grows (the TS
     /// `exploredTiles`).
-    pub explored_tiles: HashSet<(u32, u32)>,
-    /// Tiles currently in view, recomputed from unit sight by
+    pub explored_cells: HashSet<CellId>,
+    /// Cells currently in view, recomputed from unit sight by
     /// [`crate::GameState::update_visibility`] (the TS `visibleTiles`).
-    pub visible_tiles: HashSet<(u32, u32)>,
+    pub visible_cells: HashSet<CellId>,
 }

@@ -1,12 +1,12 @@
 //! Unit selection and movement, mirroring the TS `controls.ts` gestures:
-//! a drag-free left click selects the unit on the clicked tile (empty tile
+//! a drag-free left click selects the unit on the clicked cell (empty cell
 //! deselects; left-drag pans the camera instead), holding the right button
-//! previews a path to the hovered tile — retargeting live — and releasing it
+//! previews a path to the hovered cell — retargeting live — and releasing it
 //! executes the move as far as action points allow.
 
 use bevy::input::mouse::MouseMotion;
 use bevy::prelude::*;
-use rendering::{HoveredTile, PlannedPath, PlannedPathData, SelectedUnit, SimState, WorldMap,
+use rendering::{HoveredCell, PlannedPath, PlannedPathData, SelectedUnit, SimState, WorldMap,
     WorldPointerBlocked};
 
 use crate::editor::EditorState;
@@ -16,14 +16,15 @@ use crate::editor::EditorState;
 /// threshold is friendlier to real mice).
 const CLICK_DRAG_THRESHOLD_PX: f32 = 4.0;
 
-/// Selects the first unit on a drag-free left-clicked tile; a tile without
-/// units — or the selected unit's own tile — deselects.
+/// Selects the first unit on a drag-free left-clicked cell; a cell without
+/// units — or the selected unit's own cell — deselects.
+#[allow(clippy::too_many_arguments)]
 pub fn select_unit(
     buttons: Res<ButtonInput<MouseButton>>,
     mut motion: MessageReader<MouseMotion>,
     editor: Res<EditorState>,
     blocked: Res<WorldPointerBlocked>,
-    hovered: Res<HoveredTile>,
+    hovered: Res<HoveredCell>,
     sim: Res<SimState>,
     mut selected: ResMut<SelectedUnit>,
     mut planned: ResMut<PlannedPath>,
@@ -42,8 +43,8 @@ pub fn select_unit(
     {
         return;
     }
-    let clicked_unit = hovered.0.and_then(|tile| {
-        sim.0.units.iter().find(|unit| unit.tile == tile)
+    let clicked_unit = hovered.0.and_then(|cell| {
+        sim.0.units.iter().find(|unit| unit.cell == cell)
     });
     let previous = selected.0;
     selected.0 = match clicked_unit {
@@ -56,12 +57,13 @@ pub fn select_unit(
 }
 
 /// While the right button is held with a unit selected, keeps a path preview
-/// to the hovered tile, recomputing only when the target changes.
+/// to the hovered cell, recomputing only when the target changes.
+#[allow(clippy::too_many_arguments)]
 pub fn plan_path(
     buttons: Res<ButtonInput<MouseButton>>,
     editor: Res<EditorState>,
     blocked: Res<WorldPointerBlocked>,
-    hovered: Res<HoveredTile>,
+    hovered: Res<HoveredCell>,
     map: Res<WorldMap>,
     sim: Res<SimState>,
     selected: Res<SelectedUnit>,

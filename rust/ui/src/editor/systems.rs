@@ -1,20 +1,20 @@
 //! Bevy-side editor logic: pointer arbitration, brush highlight, painting and
-//! tile selection. Brush/mode state lives here; React only sends changes.
+//! cell selection. Brush/mode state lives here; React only sends changes.
 
 use std::collections::HashSet;
 
 use bevy::prelude::*;
 use bevy_react::{PointerCapture, ReactEvents, Request};
-use data::{MapData, TileData};
+use data::{CellId, MapData, TileData};
 use rendering::{
-    FogOfWarEnabled, HighlightedTiles, HoveredTile, MapEdited, SimState, WorldMap,
-    WorldPointerBlocked,
+    FogOfWarEnabled, GridVisible, HighlightedCells, HoveredCell, MapEdited, SimState, WireframeEnabled,
+    WorldMap, WorldPointerBlocked,
 };
 
 use crate::editor::messages::{
-    EditorGetPlayers, EditorMode, EditorPlayerInfo, EditorPlayers, EditorRevealAll,
-    EditorSetBordersBrush, EditorSetBrush, EditorSetEnabled, EditorSetFogOfWar, EditorSetMode,
-    EditorTileSelected, EditorUpdateTile,
+    EditorCellSelected, EditorGetPlayers, EditorMode, EditorPlayerInfo, EditorPlayers,
+    EditorRevealAll, EditorSetBordersBrush, EditorSetBrush, EditorSetEnabled, EditorSetFogOfWar,
+    EditorSetGridVisible, EditorSetMode, EditorSetWireframe, EditorUpdateCell,
 };
 
 #[derive(Resource)]
@@ -25,7 +25,7 @@ pub struct EditorState {
     pub mode: EditorMode,
     pub brush: EditorSetBrush,
     pub borders_brush: EditorSetBordersBrush,
-    pub selected: Option<(u32, u32)>,
+    pub selected: Option<CellId>,
 }
 
 impl Default for EditorState {
@@ -69,34 +69,36 @@ pub fn sync_pointer_block(
 }
 
 /// Paint mode: highlight the brush footprint under the cursor. Tile mode:
-/// highlight the hovered tile plus the current selection.
+/// highlight the hovered cell plus the current selection.
 pub fn update_highlight(
     state: Res<EditorState>,
-    hovered: Res<HoveredTile>,
+    hovered: Res<HoveredCell>,
     blocked: Res<WorldPointerBlocked>,
     map: Res<WorldMap>,
-    mut highlighted: ResMut<HighlightedTiles>,
+    mut highlighted: ResMut<HighlightedCells>,
 ) {
     let mut next = HashSet::new();
     if state.enabled
         && !blocked.0
-        && let Some((x, y)) = hovered.0
+        && let Some(cell) = hovered.0
     {
         match state.mode {
             EditorMode::Paint => {
                 next.extend(
                     map.0
-                        .tiles_in_range(x, y, state.brush.size.saturating_sub(1)),
+                        .grid
+                        .cells_within(cell, state.brush.size.saturating_sub(1)),
                 );
             }
             EditorMode::Borders => {
                 next.extend(
                     map.0
-                        .tiles_in_range(x, y, state.borders_brush.size.saturating_sub(1)),
+                        .grid
+                        .cells_within(cell, state.borders_brush.size.saturating_sub(1)),
                 );
             }
             EditorMode::Tile => {
-                next.insert((x, y));
+                next.insert(cell);
             }
         }
     }
@@ -111,16 +113,16 @@ pub fn update_highlight(
     }
 }
 
-/// Left-button painting. Stamps once per hovered tile per press, so holding
-/// the button drag-paints without rewriting the same tiles every frame.
+/// Left-button painting. Stamps once per hovered cell per press, so holding
+/// the button drag-paints without rewriting the same cells every frame.
 pub fn paint(
     buttons: Res<ButtonInput<MouseButton>>,
     state: Res<EditorState>,
-    hovered: Res<HoveredTile>,
+    hovered: Res<HoveredCell>,
     blocked: Res<WorldPointerBlocked>,
     mut map: ResMut<WorldMap>,
     mut edited: MessageWriter<MapEdited>,
-    mut last_stamp: Local<Option<(u32, u32)>>,
+    mut last_stamp: Local<Option<CellId>>,
 ) {
     // just_pressed also covers a press+release arriving within a single frame.
     let painting = buttons.pressed(MouseButton::Left) || buttons.just_pressed(MouseButton::Left);
@@ -128,14 +130,14 @@ pub fn paint(
         *last_stamp = None;
         return;
     }
-    let Some((x, y)) = hovered.0 else {
+    let Some(cell) = hovered.0 else {
         *last_stamp = None;
         return;
     };
-    if *last_stamp == Some((x, y)) {
+    if *last_stamp == Some(cell) {
         return;
     }
-    *last_stamp = Some((x, y));
+    *last_stamp = Some(cell);
 
     let brush = &state.brush;
     let touches_tiles = brush.sea_level.is_some()
@@ -146,10 +148,10 @@ pub fn paint(
     if !touches_tiles {
         return;
     }
-    let tiles = map.0.tiles_in_range(x, y, brush.size.saturating_sub(1));
-    for &(tx, ty) in &tiles {
+    let cells = map.0.grid.cells_within(cell, brush.size.saturating_sub(1));
+    for &target in &cells {
         apply_fields(
-            map.0.get_mut(tx, ty),
+            map.0.get_mut(target),
             brush.sea_level,
             brush.land_form,
             brush.climate,
@@ -157,7 +159,7 @@ pub fn paint(
             brush.wetlands,
         );
     }
-    edited.write(MapEdited { tiles });
+    edited.write(MapEdited { cells });
 }
 
 /// Left-button territory painting in Borders mode, with the same stamp dedup
@@ -166,25 +168,25 @@ pub fn paint(
 pub fn paint_borders(
     buttons: Res<ButtonInput<MouseButton>>,
     state: Res<EditorState>,
-    hovered: Res<HoveredTile>,
+    hovered: Res<HoveredCell>,
     blocked: Res<WorldPointerBlocked>,
     map: Res<WorldMap>,
     sim: Option<ResMut<SimState>>,
-    mut last_stamp: Local<Option<(u32, u32)>>,
+    mut last_stamp: Local<Option<CellId>>,
 ) {
     let painting = buttons.pressed(MouseButton::Left) || buttons.just_pressed(MouseButton::Left);
     if !state.enabled || state.mode != EditorMode::Borders || blocked.0 || !painting {
         *last_stamp = None;
         return;
     }
-    let Some((x, y)) = hovered.0 else {
+    let Some(cell) = hovered.0 else {
         *last_stamp = None;
         return;
     };
-    if *last_stamp == Some((x, y)) {
+    if *last_stamp == Some(cell) {
         return;
     }
-    *last_stamp = Some((x, y));
+    *last_stamp = Some(cell);
 
     let Some(mut sim) = sim else {
         return;
@@ -198,19 +200,20 @@ pub fn paint_borders(
     if state.borders_brush.player.is_some() && owner.is_none() {
         return;
     }
-    for (tx, ty) in map
+    for target in map
         .0
-        .tiles_in_range(x, y, state.borders_brush.size.saturating_sub(1))
+        .grid
+        .cells_within(cell, state.borders_brush.size.saturating_sub(1))
     {
-        sim.0.set_tile_owner(tx, ty, owner);
+        sim.0.set_cell_owner(target, owner);
     }
 }
 
-/// Left-click tile selection in Tile mode; pushes the tile's values to React.
+/// Left-click cell selection in Tile mode; pushes the cell's values to React.
 pub fn select(
     buttons: Res<ButtonInput<MouseButton>>,
     mut state: ResMut<EditorState>,
-    hovered: Res<HoveredTile>,
+    hovered: Res<HoveredCell>,
     blocked: Res<WorldPointerBlocked>,
     map: Res<WorldMap>,
     events: ReactEvents,
@@ -222,11 +225,11 @@ pub fn select(
     {
         return;
     }
-    let Some((x, y)) = hovered.0 else {
+    let Some(cell) = hovered.0 else {
         return;
     };
-    state.selected = Some((x, y));
-    send_tile_selected(&events, &map.0, x, y);
+    state.selected = Some(cell);
+    send_cell_selected(&events, &map.0, cell);
 }
 
 pub fn on_set_mode(message: On<EditorSetMode>, mut state: ResMut<EditorState>) {
@@ -240,7 +243,7 @@ pub fn on_set_enabled(
     message: On<EditorSetEnabled>,
     mut state: ResMut<EditorState>,
     mut active: ResMut<rendering::EditorActive>,
-    mut highlighted: ResMut<HighlightedTiles>,
+    mut highlighted: ResMut<HighlightedCells>,
     mut selected_unit: ResMut<rendering::SelectedUnit>,
     mut planned: ResMut<rendering::PlannedPath>,
 ) {
@@ -315,30 +318,43 @@ pub fn on_set_fog_of_war(
     enabled.0 = message.event().enabled;
 }
 
-pub fn on_update_tile(
-    message: On<EditorUpdateTile>,
+pub fn on_set_grid_visible(
+    message: On<EditorSetGridVisible>,
+    mut visible: ResMut<GridVisible>,
+) {
+    visible.0 = message.event().visible;
+}
+
+pub fn on_set_wireframe(
+    message: On<EditorSetWireframe>,
+    mut enabled: ResMut<WireframeEnabled>,
+) {
+    enabled.0 = message.event().enabled;
+}
+
+pub fn on_update_cell(
+    message: On<EditorUpdateCell>,
     mut map: ResMut<WorldMap>,
     mut state: ResMut<EditorState>,
     mut edited: MessageWriter<MapEdited>,
     events: ReactEvents,
 ) {
     let update = message.event();
-    if update.x >= map.0.width || update.y >= map.0.height {
+    if update.cell >= map.0.grid.cell_count {
         return;
     }
+    let cell = CellId(update.cell);
     apply_fields(
-        map.0.get_mut(update.x, update.y),
+        map.0.get_mut(cell),
         update.sea_level,
         update.land_form,
         update.climate,
         update.forest,
         update.wetlands,
     );
-    edited.write(MapEdited {
-        tiles: vec![(update.x, update.y)],
-    });
-    state.selected = Some((update.x, update.y));
-    send_tile_selected(&events, &map.0, update.x, update.y);
+    edited.write(MapEdited { cells: vec![cell] });
+    state.selected = Some(cell);
+    send_cell_selected(&events, &map.0, cell);
 }
 
 fn apply_fields(
@@ -366,11 +382,10 @@ fn apply_fields(
     }
 }
 
-fn send_tile_selected(events: &ReactEvents, map: &MapData, x: u32, y: u32) {
-    let tile = map.get(x, y);
-    events.send(&EditorTileSelected {
-        x,
-        y,
+fn send_cell_selected(events: &ReactEvents, map: &MapData, cell: CellId) {
+    let tile = map.get(cell);
+    events.send(&EditorCellSelected {
+        cell: cell.0,
         sea_level: tile.sea_level,
         land_form: tile.land_form,
         climate: tile.climate,

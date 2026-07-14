@@ -1,7 +1,7 @@
-//! Static game data: type definitions (units, buildings, techs, resources, …)
-//! and loading them from data files.
+//! Static game data: type definitions (units, buildings, techs, resources, …),
+//! loading them from data files, and the spherical cell grid the world lives on.
 
-mod corner;
+mod grid;
 mod map;
 mod nations;
 mod river;
@@ -10,7 +10,7 @@ mod units;
 
 pub(crate) use nations::JsonItems;
 
-pub use corner::*;
+pub use grid::*;
 pub use map::*;
 pub use nations::*;
 pub use river::*;

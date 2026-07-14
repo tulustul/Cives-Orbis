@@ -25,6 +25,10 @@ export function Editor() {
   const [tab, setTab] = useState<EditorMode>("Tile");
   const fogEnabled = useEditorStore((state) => state.fogEnabled);
   const toggleFog = useEditorStore((state) => state.toggleFog);
+  const gridVisible = useEditorStore((state) => state.gridVisible);
+  const toggleGrid = useEditorStore((state) => state.toggleGrid);
+  const wireframeEnabled = useEditorStore((state) => state.wireframeEnabled);
+  const toggleWireframe = useEditorStore((state) => state.toggleWireframe);
   const setEditorEnabled = useEditorStore((state) => state.setEditorEnabled);
 
   const selectTab = (mode: EditorMode) => {
@@ -61,6 +65,12 @@ export function Editor() {
 
       <node style={optionsStyle} onPointerDown={() => {}}>
         <Toggle label="Fog of war" checked={fogEnabled} onChange={toggleFog} />
+        <Toggle label="Grid" checked={gridVisible} onChange={toggleGrid} />
+        <Toggle
+          label="Wireframe"
+          checked={wireframeEnabled}
+          onChange={toggleWireframe}
+        />
         <Button label="Reveal map" onClick={() => bevy.editor.revealAll({})} />
         <Button label="Close" onClick={() => setEditorEnabled(false)} />
       </node>

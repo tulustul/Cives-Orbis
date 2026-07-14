@@ -1,12 +1,13 @@
 //! Bevy-side minimap wiring: the offscreen render target + camera behind the
-//! React `<portal>`, and the handlers that recenter the main camera from
-//! minimap clicks.
+//! React `<portal>`, and the pan handler re-aiming the globe camera from
+//! minimap clicks. The minimap scene itself (the equirectangular image and
+//! the view footprint) lives in `rendering::minimap`.
 
 use bevy::camera::ScalingMode;
 use bevy::camera::visibility::RenderLayers;
 use bevy::prelude::*;
 use bevy_react::{PortalCamera, RenderTargets, Request};
-use rendering::{MINIMAP_LAYER, MainCamera, MapScoped, WorldMap, map_bounds};
+use rendering::{GlobeCamera, MINIMAP_LAYER, MINIMAP_WORLD_SIZE, MapScoped, uv_to_direction};
 
 use crate::minimap::messages::{MinimapGetInfo, MinimapInfo, MinimapPan};
 
@@ -17,17 +18,14 @@ const TARGET: &str = "minimap";
 const CLEAR_COLOR: Color = Color::srgb_u8(0x1e, 0x1e, 0x2e);
 
 /// Registers the "minimap" render target and spawns the camera drawing the
-/// simplified minimap scene into it. Runs per created map; re-creating an
-/// existing render-target name replaces it.
+/// minimap scene into it. Runs per created map; re-creating an existing
+/// render-target name replaces it.
 pub fn setup(
     mut commands: Commands,
-    map: Res<WorldMap>,
     mut targets: ResMut<RenderTargets>,
     mut images: ResMut<Assets<Image>>,
 ) {
-    // Live mode: the viewport rectangle moves every frame the user pans/zooms.
     let target = targets.create(&mut images, TARGET, default());
-    let bounds = map_bounds(&map.0);
     commands.spawn((
         MapScoped,
         Camera2d,
@@ -38,12 +36,12 @@ pub fn setup(
         },
         target.camera_target(),
         PortalCamera(TARGET.into()),
-        Transform::from_translation(bounds.center().extend(0.0)),
         Projection::Orthographic(OrthographicProjection {
-            // The whole map stays visible whatever the portal's aspect.
+            // The whole equirect map stays visible whatever the portal's
+            // aspect.
             scaling_mode: ScalingMode::AutoMin {
-                min_width: bounds.width(),
-                min_height: bounds.height(),
+                min_width: MINIMAP_WORLD_SIZE.x,
+                min_height: MINIMAP_WORLD_SIZE.y,
             },
             ..OrthographicProjection::default_2d()
         }),
@@ -51,31 +49,21 @@ pub fn setup(
     ));
 }
 
-pub fn on_pan(
-    message: On<MinimapPan>,
-    map: Option<Res<WorldMap>>,
-    camera: Single<&mut Transform, With<MainCamera>>,
-) {
-    // A click can race game teardown; without a map there is nothing to pan.
-    let Some(map) = map else {
+/// Re-aims the globe camera at the clicked point of the equirect map.
+pub fn on_pan(message: On<MinimapPan>, globe: Option<ResMut<GlobeCamera>>) {
+    // A click can race game teardown; without a camera there is nothing to
+    // pan.
+    let Some(mut globe) = globe else {
         return;
     };
     let pan = message.event();
-    let bounds = map_bounds(&map.0);
-    let x = bounds.min.x + pan.x.clamp(0.0, 1.0) * bounds.width();
-    let y = bounds.max.y - pan.y.clamp(0.0, 1.0) * bounds.height();
-    let mut transform = camera.into_inner();
-    transform.translation.x = x;
-    transform.translation.y = y;
+    let uv = Vec2::new(pan.x.clamp(0.0, 1.0), pan.y.clamp(0.0, 1.0));
+    let target = uv_to_direction(uv);
+    globe.aim_north_up(target);
 }
 
-pub fn on_get_info(request: On<Request<MinimapGetInfo>>, map: Option<Res<WorldMap>>) {
-    // A mount can race game teardown; answer something so the promise settles.
-    let aspect = map
-        .map(|map| {
-            let bounds = map_bounds(&map.0);
-            bounds.width() / bounds.height()
-        })
-        .unwrap_or(1.0);
-    request.respond(MinimapInfo { aspect });
+pub fn on_get_info(request: On<Request<MinimapGetInfo>>) {
+    request.respond(MinimapInfo {
+        aspect: MINIMAP_WORLD_SIZE.x / MINIMAP_WORLD_SIZE.y,
+    });
 }

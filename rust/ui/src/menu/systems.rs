@@ -13,8 +13,8 @@ use crate::menu::messages::{
     GameTurnChanged,
 };
 
-const MIN_MAP_EDGE: u32 = 8;
-const MAX_MAP_EDGE: u32 = 512;
+const MIN_CELLS: u32 = 500;
+const MAX_CELLS: u32 = 50_000;
 /// One human (player 0, the tracked player) plus AI-to-be opponents; all of
 /// them paintable in the editor's Borders tab.
 const PLAYER_COUNT: usize = 8;
@@ -23,8 +23,7 @@ const PLAYER_COUNT: usize = 8;
 /// Inserted by the React `game.new` handler and by the dev autostart.
 #[derive(Resource)]
 pub struct NewGameRequest {
-    pub width: u32,
-    pub height: u32,
+    pub cells: u32,
     pub sea_level: f64,
 }
 
@@ -35,8 +34,7 @@ pub struct DestroyGameRequest;
 pub fn on_new_game(message: On<GameNew>, mut commands: Commands) {
     let request = message.event();
     commands.insert_resource(NewGameRequest {
-        width: request.width.clamp(MIN_MAP_EDGE, MAX_MAP_EDGE),
-        height: request.height.clamp(MIN_MAP_EDGE, MAX_MAP_EDGE),
+        cells: request.cells.clamp(MIN_CELLS, MAX_CELLS),
         sea_level: request.sea_level,
     });
 }
@@ -93,15 +91,14 @@ pub fn apply_game_commands(world: &mut World) {
     println!("map seed: {seed}");
     let map = generate_map(&GeneratorOptions {
         seed,
-        width: request.width,
-        height: request.height,
+        cells: request.cells,
         sea_level: request.sea_level,
         ..Default::default()
     });
     let starting = map_generation::generate_starting_locations(&map, PLAYER_COUNT, seed);
     let state = sim::GameState::new_game(seed, &map, &starting);
     for (player, unit) in state.players.iter().zip(&state.units) {
-        println!("player nation: {}, start: {:?}", player.nation_id, unit.tile);
+        println!("player nation: {}, start: {:?}", player.nation_id, unit.cell);
     }
     world.insert_resource(SimState(state));
     world.insert_resource(WorldMap(map));

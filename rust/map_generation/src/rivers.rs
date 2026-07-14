@@ -1,8 +1,12 @@
+//! River tracing on the spherical cell grid: rivers are walks over the corner
+//! graph (Voronoi vertices, valence 3), flagging the crossed cell-boundary
+//! edges in `MapData::river_edges` and recording the corner paths with flow.
+
 use std::collections::{HashMap, HashSet};
 
-use data::{CornerId, MapData, RiverData, RiverJoin, SeaLevel, TileDirection, edge_corners};
+use data::{CellId, CornerId, EdgeId, MapData, RiverData, RiverJoin, SeaLevel};
 
-const MAX_RIVER_PARTS_PER_TILE: usize = 4;
+const MAX_RIVER_EDGES_PER_CELL: usize = 4;
 
 /// Records rivers as directed corner paths while `build_river_path` walks,
 /// tracking confluences and flow accumulation across all rivers of a map.
@@ -74,152 +78,187 @@ impl RiverTracer {
 }
 
 fn corner_touches_water(map: &MapData, corner: CornerId) -> bool {
-    corner.touching_tiles().into_iter().any(|(x, y)| {
-        if x < 0 || y < 0 || x >= map.width as i32 || y >= map.height as i32 {
-            return false;
-        }
-        map.get(x as u32, y as u32).sea_level != SeaLevel::None
-    })
+    map.grid.corner_cells[corner.0 as usize]
+        .iter()
+        .any(|&cell| map.get(cell).sea_level != SeaLevel::None)
 }
 
-/// For a river flowing along the given tile edge, the two possible
-/// continuations. Each continuation is a pair of tiles whose shared edge
-/// carries the river next; `None` means the source tile itself.
-/// Flow is clockwise for the first tile of a pair.
-fn possible_border_paths(direction: TileDirection) -> [[Option<TileDirection>; 2]; 2] {
-    use TileDirection::*;
-    match direction {
-        NW => [[Some(NE), Some(NW)], [None, Some(NE)]],
-        NE => [[Some(E), Some(NE)], [None, Some(E)]],
-        E => [[Some(SE), Some(E)], [None, Some(SE)]],
-        SE => [[Some(SW), Some(SE)], [None, Some(SW)]],
-        SW => [[Some(W), Some(SW)], [None, Some(W)]],
-        W => [[Some(NW), Some(W)], [None, Some(NW)]],
-    }
+fn river_edges_of_cell(map: &MapData, cell: CellId) -> usize {
+    map.grid
+        .edges_of(cell)
+        .iter()
+        .filter(|&&edge| map.has_river(edge))
+        .count()
 }
 
-pub fn place_river_between_tiles(map: &mut MapData, a: (u32, u32), b: (u32, u32)) -> bool {
-    let Some(direction) = map.direction_to(a, b) else {
-        return false;
-    };
-    if map.get(a.0, a.1).river_parts.contains(&direction) {
+/// Flags an edge as carrying a river; false if it already had one.
+pub fn place_river_edge(map: &mut MapData, edge: EdgeId) -> bool {
+    if map.river_edges[edge.0 as usize] {
         return false;
     }
-    map.get_mut(a.0, a.1).river_parts.push(direction);
-    map.get_mut(b.0, b.1).river_parts.push(direction.opposite());
+    map.river_edges[edge.0 as usize] = true;
     true
 }
 
-/// Extends a river from `tile` flowing along its `direction` edge, always
-/// descending towards the lower of the two possible continuations, until it
+/// Extends a river from the source cell's `start_slot` boundary edge, always
+/// descending towards the lower of the possible continuation edges, until it
 /// reaches water or an existing river. Records the walked corner path in
-/// `tracer`.
+/// `tracer`. The seed edge itself only anchors the starting corner (its
+/// lower end); the first rivered edge is the first continuation.
 pub fn build_river_path(
     map: &mut MapData,
     tracer: &mut RiverTracer,
     heights: &[f64],
-    start: (u32, u32),
-    start_direction: TileDirection,
+    start: CellId,
+    start_slot: usize,
 ) {
-    let mut tile = start;
-    let mut direction = start_direction;
+    let seed_edge = map.grid.edges_of(start)[start_slot % map.grid.degree(start)];
+    let corner_height = |corner: CornerId| -> f64 {
+        map.grid.corner_cells[corner.0 as usize]
+            .iter()
+            .map(|&cell| heights[cell.0 as usize])
+            .sum::<f64>()
+            / 3.0
+    };
+    let ends = map.grid.edge_corners[seed_edge.0 as usize];
+    let mut corner = if corner_height(ends[0]) <= corner_height(ends[1]) {
+        ends[0]
+    } else {
+        ends[1]
+    };
+    let mut incoming = seed_edge;
+
     let mut path: Vec<CornerId> = Vec::new();
     let mut visited: HashSet<CornerId> = HashSet::new();
 
     loop {
-        let pairs: Vec<[(u32, u32); 2]> = possible_border_paths(direction)
-            .iter()
-            .filter_map(|pair| {
-                let a = match pair[0] {
-                    Some(dir) => map.tile_in_direction(tile.0, tile.1, dir)?,
-                    None => tile,
-                };
-                let b = match pair[1] {
-                    Some(dir) => map.tile_in_direction(tile.0, tile.1, dir)?,
-                    None => tile,
-                };
-                let tile_a = map.get(a.0, a.1);
-                let tile_b = map.get(b.0, b.1);
-                let valid = tile_a.sea_level == SeaLevel::None
-                    && tile_b.sea_level == SeaLevel::None
-                    // small loops prevention, big loops are still an issue
-                    && tile_a.river_parts.len() < MAX_RIVER_PARTS_PER_TILE
-                    && tile_b.river_parts.len() < MAX_RIVER_PARTS_PER_TILE;
-                valid.then_some([a, b])
-            })
-            .collect();
-
-        let pair = match pairs.as_slice() {
-            [] => break,
-            [only] => *only,
-            [pair_a, pair_b, ..] => {
-                let height_of = |pair: &[(u32, u32); 2]| {
-                    (heights[map.index(pair[0].0, pair[0].1)]
-                        + heights[map.index(pair[1].0, pair[1].1)])
-                        / 2.0
-                };
-                if height_of(pair_a) < height_of(pair_b) {
-                    *pair_a
-                } else {
-                    *pair_b
-                }
+        // The two other edges of this valence-3 corner are the candidates.
+        let slots = map.grid.corner_edges[corner.0 as usize];
+        let mut best: Option<(EdgeId, f64)> = None;
+        for &edge in slots.iter().filter(|&&edge| edge != incoming) {
+            let [a, b] = map.grid.edge_cells[edge.0 as usize];
+            let valid = map.get(a).sea_level == SeaLevel::None
+                && map.get(b).sea_level == SeaLevel::None
+                // small loops prevention, big loops are still an issue
+                && river_edges_of_cell(map, a) < MAX_RIVER_EDGES_PER_CELL
+                && river_edges_of_cell(map, b) < MAX_RIVER_EDGES_PER_CELL;
+            if !valid {
+                continue;
             }
+            let height = (heights[a.0 as usize] + heights[b.0 as usize]) / 2.0;
+            // `<` keeps the earlier candidate on ties, like the hex version.
+            if best.is_none_or(|(_, best_height)| height < best_height) {
+                best = Some((edge, height));
+            }
+        }
+        let Some((edge, _)) = best else {
+            break;
         };
 
-        let Some(next_direction) = map.direction_to(pair[0], pair[1]) else {
-            break;
-        };
-        let [c0, c1] = edge_corners(pair[0].0, pair[0].1, next_direction);
-        if visited.contains(&c1) {
+        let [c0, c1] = map.grid.edge_corners[edge.0 as usize];
+        let next_corner = if c0 == corner { c1 } else { c0 };
+        if visited.contains(&next_corner) {
             break;
         }
-        if !place_river_between_tiles(map, pair[0], pair[1]) {
+        if !place_river_edge(map, edge) {
             break;
         }
-        if let Some(&tail) = path.last() {
-            debug_assert_eq!(tail, c0, "consecutive river edges must share a corner");
-        } else {
-            path.push(c0);
-            visited.insert(c0);
+        if path.is_empty() {
+            path.push(corner);
+            visited.insert(corner);
         }
-        path.push(c1);
-        visited.insert(c1);
-        tile = pair[0];
-        direction = next_direction;
+        path.push(next_corner);
+        visited.insert(next_corner);
+        corner = next_corner;
+        incoming = edge;
     }
 
     tracer.finalize(map, path);
 }
 
+/// Per-iteration pull of an interior river corner toward the midpoint of its
+/// neighbours (0 = off, 1 = snap to the midpoint). Higher = straighter rivers,
+/// but more squeezed tiles alongside them.
+const RIVER_STRAIGHTNESS: f32 = 0.25;
+/// Laplacian smoothing passes over every river path.
+const RIVER_STRAIGHTEN_ITERATIONS: usize = 2;
+
+/// Straightens rivers by Laplacian-smoothing the Voronoi corner positions along
+/// each river path. The first and last corner of every path (sources, sea
+/// mouths, and confluence points — a tributary's tail is another river's
+/// interior corner) are anchored so rivers stay attached; interior corners drift
+/// toward the line of their path neighbours. Corners are shared between cells,
+/// so this reshapes (squeezes) the tiles bordering a river — an accepted trade.
+/// Deterministic: no RNG, rivers and corners visited in index order.
+pub fn straighten_rivers(map: &mut MapData) {
+    let mut anchored: HashSet<CornerId> = HashSet::new();
+    for river in &map.rivers.rivers {
+        if let (Some(&first), Some(&last)) = (river.path.first(), river.path.last()) {
+            anchored.insert(first);
+            anchored.insert(last);
+        }
+    }
+
+    // Disjoint field borrows: corner positions (grid) vs river paths (rivers).
+    let corners = &mut map.grid.corners;
+    let rivers = &map.rivers.rivers;
+    for _ in 0..RIVER_STRAIGHTEN_ITERATIONS {
+        for river in rivers {
+            for window in river.path.windows(3) {
+                let corner = window[1];
+                if anchored.contains(&corner) {
+                    continue;
+                }
+                let prev = corners[window[0].0 as usize];
+                let next = corners[window[2].0 as usize];
+                let cur = corners[corner.0 as usize];
+                let mut moved = [0.0f32; 3];
+                for k in 0..3 {
+                    let mid = (prev[k] + next[k]) * 0.5;
+                    moved[k] = cur[k] + (mid - cur[k]) * RIVER_STRAIGHTNESS;
+                }
+                let len = (moved[0] * moved[0] + moved[1] * moved[1] + moved[2] * moved[2]).sqrt();
+                if len > f32::EPSILON {
+                    corners[corner.0 as usize] = [moved[0] / len, moved[1] / len, moved[2] / len];
+                }
+            }
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use data::SphereGrid;
 
-    fn land_map_with_east_sea(
-        width: u32,
-        height: u32,
-        height_at: impl Fn(u32, u32) -> f64,
-    ) -> (MapData, Vec<f64>) {
-        let mut map = MapData::new(width, height);
-        let mut heights = vec![0.0; (width * height) as usize];
-        for x in 0..width {
-            for y in 0..height {
-                map.get_mut(x, y).sea_level = if x == width - 1 {
-                    SeaLevel::Shallow
-                } else {
-                    SeaLevel::None
-                };
-                heights[(x * height + y) as usize] = height_at(x, y);
-            }
+    /// All land except a polar cap of sea around +X; heights via callback on
+    /// the cell center.
+    fn land_map_with_east_sea(height_at: impl Fn([f32; 3]) -> f64) -> (MapData, Vec<f64>) {
+        let grid = SphereGrid::build(500, 1);
+        let mut map = MapData::new(grid);
+        let mut heights = vec![0.0; map.grid.cell_count as usize];
+        for cell in map.grid.cells() {
+            let center = map.grid.centers[cell.0 as usize];
+            map.get_mut(cell).sea_level = if center[0] > 0.55 {
+                SeaLevel::Shallow
+            } else {
+                SeaLevel::None
+            };
+            heights[cell.0 as usize] = height_at(center);
         }
         (map, heights)
     }
 
+    fn cell_at(map: &MapData, direction: [f32; 3]) -> CellId {
+        map.grid.nearest_cell(direction)
+    }
+
     #[test]
     fn river_flows_downhill_to_a_mouth() {
-        let (mut map, heights) = land_map_with_east_sea(8, 6, |x, _| -(x as f64));
+        let (mut map, heights) = land_map_with_east_sea(|center| -center[0] as f64);
         let mut tracer = RiverTracer::new();
-        build_river_path(&mut map, &mut tracer, &heights, (1, 2), TileDirection::E);
+        let source = cell_at(&map, [-0.4, 0.3, 0.2]);
+        build_river_path(&mut map, &mut tracer, &heights, source, 0);
         let rivers = tracer.finish().rivers;
 
         assert_eq!(rivers.len(), 1);
@@ -229,18 +268,25 @@ mod tests {
         assert_eq!(river.joins, None);
         let mouth = river.mouth.expect("river should reach the sea");
         assert_eq!(mouth, *river.path.last().unwrap());
-        assert!(mouth.touching_tiles().iter().any(|&(x, _)| x == 7));
+        assert!(
+            map.grid.corner_cells[mouth.0 as usize]
+                .iter()
+                .any(|&cell| map.get(cell).sea_level != SeaLevel::None)
+        );
     }
 
     #[test]
     fn tributary_joins_and_bumps_downstream_flow() {
-        // A valley along row 3 sloping east: the trunk follows the valley
-        // floor, the tributary descends from the north and must land on it.
-        let valley = |x: u32, y: u32| -0.1 * x as f64 + 10.0 * (y as f64 - 3.0).abs();
-        let (mut map, heights) = land_map_with_east_sea(10, 7, valley);
+        // A valley along the z = 0 great circle sloping towards the +X sea:
+        // the trunk follows the valley floor, the tributary descends from the
+        // north and must land on it.
+        let valley = |center: [f32; 3]| -0.5 * center[0] as f64 + 10.0 * (center[2] as f64).abs();
+        let (mut map, heights) = land_map_with_east_sea(valley);
         let mut tracer = RiverTracer::new();
-        build_river_path(&mut map, &mut tracer, &heights, (1, 3), TileDirection::E);
-        build_river_path(&mut map, &mut tracer, &heights, (1, 1), TileDirection::E);
+        let trunk_source = cell_at(&map, [-0.6, 0.8, 0.0]);
+        let tributary_source = cell_at(&map, [-0.3, 0.9, 0.35]);
+        build_river_path(&mut map, &mut tracer, &heights, trunk_source, 0);
+        build_river_path(&mut map, &mut tracer, &heights, tributary_source, 0);
         let rivers = tracer.finish().rivers;
 
         assert_eq!(rivers.len(), 2);

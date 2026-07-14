@@ -1,13 +1,13 @@
 //! Typed React channel payloads for the map editor.
 //!
-//! `river_parts` is deliberately absent: rivers are generator-only for now.
+//! Rivers are deliberately absent: they are generator-only for now.
 
 use bevy_react::{react_event, react_message, react_request};
 use data::{Climate, LandForm, SeaLevel};
 use serde::Serialize;
 use ts_rs::TS;
 
-/// Which editor tab drives map clicks: selecting a single tile, painting
+/// Which editor tab drives map clicks: selecting a single cell, painting
 /// terrain, or painting player borders.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Deserialize, ts_rs::TS)]
 pub enum EditorMode {
@@ -23,7 +23,7 @@ pub struct EditorSetMode {
 }
 
 /// The editor is opt-in: React's top-right toggle drives this. Off (the
-/// default) is game mode — map clicks select units instead of tiles.
+/// default) is game mode — map clicks select units instead of cells.
 #[react_message(name = "editor.setEnabled")]
 #[serde(rename_all = "camelCase")]
 pub struct EditorSetEnabled {
@@ -36,7 +36,7 @@ pub struct EditorSetEnabled {
 #[derive(Debug, Clone, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct EditorSetBrush {
-    /// Brush footprint: all tiles within `size - 1` hex steps of the cursor.
+    /// Brush footprint: all cells within `size - 1` steps of the cursor.
     pub size: u32,
     #[serde(default)]
     pub sea_level: Option<SeaLevel>,
@@ -68,7 +68,7 @@ impl Default for EditorSetBrush {
 #[derive(Debug, Clone, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct EditorSetBordersBrush {
-    /// Brush footprint: all tiles within `size - 1` hex steps of the cursor.
+    /// Brush footprint: all cells within `size - 1` steps of the cursor.
     pub size: u32,
     #[serde(default)]
     pub player: Option<u32>,
@@ -107,7 +107,7 @@ pub struct EditorPlayerInfo {
 }
 
 /// Marks the whole map explored for every player (the TS editor "Reveal
-/// map"); tiles show up in the fogged, out-of-view style until units see
+/// map"); cells show up in the fogged, out-of-view style until units see
 /// them. No-op for editor-only maps without a simulation.
 #[react_message(name = "editor.revealAll")]
 pub struct EditorRevealAll {}
@@ -119,12 +119,25 @@ pub struct EditorSetFogOfWar {
     pub enabled: bool,
 }
 
-/// Single-tile edit from the Tile tab. `None` fields are left unchanged.
-#[react_message(name = "editor.updateTile")]
+/// Shows/hides the cell-grid overlay (tile-edge lines).
+#[react_message(name = "editor.setGridVisible")]
 #[serde(rename_all = "camelCase")]
-pub struct EditorUpdateTile {
-    pub x: u32,
-    pub y: u32,
+pub struct EditorSetGridVisible {
+    pub visible: bool,
+}
+
+/// Global wireframe rendering; also stops the globe flattening while on.
+#[react_message(name = "editor.setWireframe")]
+#[serde(rename_all = "camelCase")]
+pub struct EditorSetWireframe {
+    pub enabled: bool,
+}
+
+/// Single-cell edit from the Tile tab. `None` fields are left unchanged.
+#[react_message(name = "editor.updateCell")]
+#[serde(rename_all = "camelCase")]
+pub struct EditorUpdateCell {
+    pub cell: u32,
     #[serde(default)]
     pub sea_level: Option<SeaLevel>,
     #[serde(default)]
@@ -137,13 +150,12 @@ pub struct EditorUpdateTile {
     pub wetlands: Option<bool>,
 }
 
-/// Pushed to React when a tile is clicked in Tile mode, and re-sent after
-/// every `editor.updateTile` so the panel never drifts from the map.
-#[react_event(name = "editor.tileSelected")]
+/// Pushed to React when a cell is clicked in Tile mode, and re-sent after
+/// every `editor.updateCell` so the panel never drifts from the map.
+#[react_event(name = "editor.cellSelected")]
 #[serde(rename_all = "camelCase")]
-pub struct EditorTileSelected {
-    pub x: u32,
-    pub y: u32,
+pub struct EditorCellSelected {
+    pub cell: u32,
     pub sea_level: SeaLevel,
     pub land_form: LandForm,
     pub climate: Climate,

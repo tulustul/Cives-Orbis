@@ -4,13 +4,13 @@ use bevy_react::{react_event, react_message, react_request};
 use serde::Serialize;
 use ts_rs::TS;
 
-/// Start a new game, destroying the running one first if any. `sea_level` is
-/// the generator's coastline knob (higher = more ocean), not a tile value.
+/// Start a new game, destroying the running one first if any. `cells` is the
+/// world size in grid cells; `sea_level` is the generator's coastline knob
+/// (higher = more ocean), not a tile value.
 #[react_message(name = "game.new")]
 #[serde(rename_all = "camelCase")]
 pub struct GameNew {
-    pub width: u32,
-    pub height: u32,
+    pub cells: u32,
     pub sea_level: f64,
 }
 

@@ -10,6 +10,7 @@ import {
 } from "bevy-react";
 
 export type Climate = "Tropical" | "Savanna" | "Desert" | "Temperate" | "Tundra" | "Arctic";
+export type EditorCellSelected = { cell: number, seaLevel: SeaLevel, landForm: LandForm, climate: Climate, forest: boolean, wetlands: boolean, };
 export type EditorMode = "Tile" | "Paint" | "Borders";
 export type EditorPlayerInfo = { id: number, 
 /**
@@ -24,21 +25,22 @@ export type EditorPlayers = { players: Array<EditorPlayerInfo>, };
 export type EditorRevealAll = Record<string, never>;
 export type EditorSetBordersBrush = { 
 /**
- * Brush footprint: all tiles within `size - 1` hex steps of the cursor.
+ * Brush footprint: all cells within `size - 1` steps of the cursor.
  */
 size: number, player: number | null, };
 export type EditorSetBrush = { 
 /**
- * Brush footprint: all tiles within `size - 1` hex steps of the cursor.
+ * Brush footprint: all cells within `size - 1` steps of the cursor.
  */
 size: number, seaLevel: SeaLevel | null, landForm: LandForm | null, climate: Climate | null, forest: boolean | null, wetlands: boolean | null, };
 export type EditorSetEnabled = { enabled: boolean, };
 export type EditorSetFogOfWar = { enabled: boolean, };
+export type EditorSetGridVisible = { visible: boolean, };
 export type EditorSetMode = { mode: EditorMode, };
-export type EditorTileSelected = { x: number, y: number, seaLevel: SeaLevel, landForm: LandForm, climate: Climate, forest: boolean, wetlands: boolean, };
-export type EditorUpdateTile = { x: number, y: number, seaLevel: SeaLevel | null, landForm: LandForm | null, climate: Climate | null, forest: boolean | null, wetlands: boolean | null, };
+export type EditorSetWireframe = { enabled: boolean, };
+export type EditorUpdateCell = { cell: number, seaLevel: SeaLevel | null, landForm: LandForm | null, climate: Climate | null, forest: boolean | null, wetlands: boolean | null, };
 export type GameDestroy = Record<string, never>;
-export type GameNew = { width: number, height: number, seaLevel: number, };
+export type GameNew = { cells: number, seaLevel: number, };
 export type GameNextTurn = Record<string, never>;
 export type GameQuit = Record<string, never>;
 export type GameState = { running: boolean, 
@@ -76,7 +78,9 @@ metaKey: boolean, };
 export type LandForm = "Plains" | "Hills" | "Mountains";
 export type MinimapInfo = { aspect: number, };
 export type MinimapPan = { x: number, y: number, };
+export type Resize = WindowSize;
 export type SeaLevel = "None" | "Shallow" | "Deep";
+export type WindowSize = { width: number, height: number, };
 
 /** Every `emit` name and the payload type it carries. */
 export interface ReactMessages {
@@ -85,8 +89,10 @@ export interface ReactMessages {
   "editor.setBrush": EditorSetBrush;
   "editor.setEnabled": EditorSetEnabled;
   "editor.setFogOfWar": EditorSetFogOfWar;
+  "editor.setGridVisible": EditorSetGridVisible;
   "editor.setMode": EditorSetMode;
-  "editor.updateTile": EditorUpdateTile;
+  "editor.setWireframe": EditorSetWireframe;
+  "editor.updateCell": EditorUpdateCell;
   "game.destroy": GameDestroy;
   "game.new": GameNew;
   "game.nextTurn": GameNextTurn;
@@ -99,15 +105,17 @@ export interface ReactRequests {
   "editor.getPlayers": { request: null; response: EditorPlayers };
   "game.getState": { request: null; response: GameState };
   "minimap.getInfo": { request: null; response: MinimapInfo };
+  "window.size": { request: null; response: WindowSize };
 }
 
 /** Every Bevy → React event name and the payload it carries. */
 export interface ReactEvents {
-  "editor.tileSelected": EditorTileSelected;
+  "editor.cellSelected": EditorCellSelected;
   "game.stateChanged": GameStateChanged;
   "game.turnChanged": GameTurnChanged;
   keyDown: KeyDown;
   keyUp: KeyUp;
+  resize: Resize;
 }
 
 /** Send a typed app message to the Bevy side. */
@@ -154,8 +162,10 @@ export const bevy = {
     setBrush(value: EditorSetBrush): void { emit("editor.setBrush", value); },
     setEnabled(value: EditorSetEnabled): void { emit("editor.setEnabled", value); },
     setFogOfWar(value: EditorSetFogOfWar): void { emit("editor.setFogOfWar", value); },
+    setGridVisible(value: EditorSetGridVisible): void { emit("editor.setGridVisible", value); },
     setMode(value: EditorSetMode): void { emit("editor.setMode", value); },
-    updateTile(value: EditorUpdateTile): void { emit("editor.updateTile", value); },
+    setWireframe(value: EditorSetWireframe): void { emit("editor.setWireframe", value); },
+    updateCell(value: EditorUpdateCell): void { emit("editor.updateCell", value); },
   },
   game: {
     destroy(value: GameDestroy): void { emit("game.destroy", value); },
@@ -167,5 +177,8 @@ export const bevy = {
   minimap: {
     getInfo(): Promise<MinimapInfo> { return request("minimap.getInfo", null); },
     pan(value: MinimapPan): void { emit("minimap.pan", value); },
+  },
+  window: {
+    size(): Promise<WindowSize> { return request("window.size", null); },
   },
 } as const;

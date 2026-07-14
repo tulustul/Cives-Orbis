@@ -1,23 +1,28 @@
-//! Mouse picking: tracks which map tile is under the cursor.
+//! Cursor picking: viewport ray → flatten-aware globe intersection → cell.
 
 use bevy::prelude::*;
 
 use crate::camera::MainCamera;
-use crate::layout::world_to_tile;
-use crate::{HoveredTile, WorldMap};
+use crate::globe::GlobeTransform;
+use crate::{HoveredCell, WorldMap};
 
-pub fn pick_hovered_tile(
+pub fn pick_hovered_cell(
     window: Single<&Window>,
     camera: Single<(&Camera, &GlobalTransform), With<MainCamera>>,
+    transform: Option<Res<GlobeTransform>>,
     map: Res<WorldMap>,
-    mut hovered: ResMut<HoveredTile>,
+    mut hovered: ResMut<HoveredCell>,
 ) {
-    let (camera, camera_transform) = *camera;
-    let tile = window
+    let (camera, camera_transform) = camera.into_inner();
+    let next = window
         .cursor_position()
-        .and_then(|position| camera.viewport_to_world_2d(camera_transform, position).ok())
-        .and_then(|world| world_to_tile(&map.0, world));
-    if hovered.0 != tile {
-        hovered.0 = tile;
+        .zip(transform.as_deref())
+        .and_then(|(cursor, transform)| {
+            let ray = camera.viewport_to_world(camera_transform, cursor).ok()?;
+            let hint = hovered.0.unwrap_or(data::CellId(0));
+            transform.pick_cell(&map.0.grid, ray, hint)
+        });
+    if hovered.0 != next {
+        hovered.0 = next;
     }
 }

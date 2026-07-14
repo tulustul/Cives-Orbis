@@ -1,3 +1,6 @@
+//! Shared predicates deciding where vegetation can exist; used by generation
+//! and by the map editor.
+
 use data::{Climate, LandForm, SeaLevel, TileData};
 
 const FORESTABLE_CLIMATES: [Climate; 3] = [Climate::Temperate, Climate::Tropical, Climate::Tundra];
@@ -9,9 +12,11 @@ pub fn is_forestable(tile: &TileData) -> bool {
         && FORESTABLE_CLIMATES.contains(&tile.climate)
 }
 
-pub fn are_wetlands_possible(tile: &TileData) -> bool {
+/// Wetlands need flat, warm land with a river on one of the cell's edges
+/// (`touches_river` — see `MapData::cell_touches_river`).
+pub fn are_wetlands_possible(tile: &TileData, touches_river: bool) -> bool {
     tile.sea_level == SeaLevel::None
         && tile.land_form == LandForm::Plains
-        && !tile.river_parts.is_empty()
+        && touches_river
         && WETLANDS_CLIMATES.contains(&tile.climate)
 }

@@ -13,6 +13,12 @@ interface EditorUiState {
   /** Mirrors Bevy's render-only FogOfWarEnabled resource. */
   fogEnabled: boolean;
   toggleFog(): void;
+  /** Mirrors Bevy's render-only GridVisible resource (tile-edge grid). */
+  gridVisible: boolean;
+  toggleGrid(): void;
+  /** Mirrors Bevy's WireframeEnabled resource (global wireframe + no flatten). */
+  wireframeEnabled: boolean;
+  toggleWireframe(): void;
   /** New game: Bevy resets its per-game resources; mirror them. */
   reset(): void;
 }
@@ -30,5 +36,25 @@ export const useEditorStore = create<EditorUiState>((set) => ({
       bevy.editor.setFogOfWar({ enabled: fogEnabled });
       return { fogEnabled };
     }),
-  reset: () => set({ fogEnabled: true, editorEnabled: false }),
+  gridVisible: true,
+  toggleGrid: () =>
+    set((state) => {
+      const gridVisible = !state.gridVisible;
+      bevy.editor.setGridVisible({ visible: gridVisible });
+      return { gridVisible };
+    }),
+  wireframeEnabled: false,
+  toggleWireframe: () =>
+    set((state) => {
+      const wireframeEnabled = !state.wireframeEnabled;
+      bevy.editor.setWireframe({ enabled: wireframeEnabled });
+      return { wireframeEnabled };
+    }),
+  reset: () =>
+    set({
+      fogEnabled: true,
+      gridVisible: true,
+      wireframeEnabled: false,
+      editorEnabled: false,
+    }),
 }));
